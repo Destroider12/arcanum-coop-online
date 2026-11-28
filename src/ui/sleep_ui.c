@@ -813,3 +813,25 @@ bool sleep_ui_dev_until_healed(void)
     msg.data.button.button_handle = sleep_ui_buttons[SLEEP_UI_OPTION_UNTIL_HEALED].button_handle;
     return sleep_ui_message_filter(&msg);
 }
+
+/* t411u dev: press the window's button for hours_value (1, 2, 4, 8, 24, -1, -2, -3). */
+bool sleep_ui_dev_press(int hours_value)
+{
+    TigMessage msg;
+    int i;
+    int cnt = sleep_ui_wait_mode ? SLEEP_UI_WAIT_OPTION_COUNT : SLEEP_UI_OPTION_COUNT;
+
+    if (!sleep_ui_active) {
+        return false;
+    }
+    for (i = 0; i < cnt; i++) {
+        if (sleep_ui_hours[i] == hours_value) {
+            memset(&msg, 0, sizeof(msg));
+            msg.type = TIG_MESSAGE_BUTTON;
+            msg.data.button.state = TIG_BUTTON_STATE_RELEASED;
+            msg.data.button.button_handle = sleep_ui_buttons[i].button_handle;
+            return sleep_ui_message_filter(&msg);
+        }
+    }
+    return false;
+}

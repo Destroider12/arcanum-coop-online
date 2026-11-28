@@ -19492,6 +19492,16 @@ static bool coop_lite_dev_trigger_core(const char* cmd, const char* arg)
             sleep_ui_dev_until_healed() ? "sleeping" : "not possible");
         return true;
     }
+    if (strcmp(cmd, "rest-press") == 0) {
+        /* t411u: the open sleep / wait window's button for <arg> hours (-1 morning, -2 evening, -3 healed) */
+        tig_debug_printf("CoopLite: dev rest-press %s: %s\n", arg, sleep_ui_dev_press(atoi(arg)) ? "pressed" : "no");
+        return true;
+    }
+    if (strcmp(cmd, "sleep-key") == 0) {
+        /* t411u: the Y / N key of a sleep proposal (arg y | n) */
+        tig_debug_printf("CoopLite: dev sleep-key %s: %s\n", arg, coop_middle_sleep_key(arg[0] == 'y') ? "sent" : "nothing to answer");
+        return true;
+    }
     if (strcmp(cmd, "rest-sim") == 0 && tig_net_is_host()) {
         /* PT25: what a finished host sleep does, N hours (default 8). */
         int hours = atoi(arg) > 0 ? atoi(arg) : 8;
@@ -20269,6 +20279,28 @@ static void coop_lite_dev_trigger_tick(unsigned int now_ms)
         if (coop_return_to_menu_hook != NULL) {
             tig_debug_printf("CoopLite: dev: back to the main menu (then pregen %d)\n", coop_dev_autostart_rearm);
             coop_return_to_menu_hook();
+        }
+    } else if (strcmp(cmd, "save") == 0 && tig_net_is_host()) {
+        coop_dev_save_request = true; /* t411u: dev save Slot9990 at the safe point */
+    } else if (strcmp(cmd, "load") == 0 && tig_net_is_host()) {
+        /* t411u: load the dev save back, as the menu's Load does */
+        snprintf(coop_reload_request_name, sizeof(coop_reload_request_name), "%s",
+            gamelib_last_save_name() != NULL ? gamelib_last_save_name() : "");
+        coop_reload_request_valid = true;
+        coop_reload_resync_pending = true;
+        for (slot = 1; slot < 8; slot++) {
+            coop_reload_raise[slot] = tig_net_client_is_active(slot);
+        }
+    } else if (strcmp(cmd, "subinst") == 0 && tig_net_is_host()) {
+        /* t411u: slot 1 enters map <arg> alone (a lease, as a client's door would) */
+        int m = atoi(arg);
+        int64_t x;
+        int64_t y;
+        const char* why = NULL;
+
+        if (map_get_starting_location(m, &x, &y)) {
+            tig_debug_printf("CoopLite: dev subinst: slot 1 -> map %d: %s\n", m,
+                coop_subinst_host_travel_ex(1, m, LOCATION_MAKE(x, y), &why) ? "handled" : "not handled");
         }
     } else if (strcmp(cmd, "list") == 0) {
         coop_lite_dev_list_near("trigger");
