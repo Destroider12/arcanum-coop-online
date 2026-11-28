@@ -2711,8 +2711,87 @@ static void test_t411u(void)
     printf("PASS: t411u sleep proposal prompt / solo-instance resync filter\n");
 }
 
+/* pt412u: NPC sync helpers. */
+static int g_pend_have; /* the "loaded" NPC: oid[0] value that resolves */
+static int g_pend_hits;
+static bool pend_fn(const PacketCoopNpcPosEntry* e, void* ctx)
+{
+    (void)ctx;
+    if (e->oid[0] == g_pend_have) {
+        g_pend_hits++;
+        CHECK(e->hp_damage == 7); /* the newest state was kept */
+        return true;
+    }
+    return false;
+}
+
+static void test_npc_sync(void)
+{
+    PacketCoopNpcPosEntry e;
+    int i;
+
+    coop_middle_npc_pending_reset();
+    memset(&e, 0, sizeof(e));
+    e.oid[0] = 1;
+    e.hp_damage = 3;
+    coop_middle_npc_pending_put(&e, 100);
+    e.hp_damage = 7;
+    coop_middle_npc_pending_put(&e, 200); /* same OID: replaced, not added */
+    CHECK(coop_middle_npc_pending_count() == 1);
+    e.oid[0] = 2;
+    coop_middle_npc_pending_put(&e, 200);
+    CHECK(coop_middle_npc_pending_count() == 2);
+    g_pend_have = 1;
+    CHECK(coop_middle_npc_pending_run(300, pend_fn, NULL) == 1);
+    CHECK(g_pend_hits == 1 && coop_middle_npc_pending_count() == 1);
+    CHECK(coop_middle_npc_pending_run(300 + COOP_NPC_PENDING_TTL_MS, pend_fn, NULL) == 0);
+    CHECK(coop_middle_npc_pending_count() == 0); /* expired */
+    /* full table: bounded, the oldest goes */
+    for (i = 0; i < COOP_NPC_PENDING_MAX + 10; i++) {
+        e.oid[0] = (unsigned char)(i & 0xFF);
+        e.oid[1] = (unsigned char)(i >> 8);
+        coop_middle_npc_pending_put(&e, 1000u + (unsigned int)i);
+    }
+    CHECK(coop_middle_npc_pending_count() == COOP_NPC_PENDING_MAX);
+    e.oid[0] = 0;
+    e.oid[1] = 0;
+    CHECK(!coop_middle_npc_pending_drop(e.oid)); /* #0 was the oldest: gone */
+    e.oid[0] = (unsigned char)((COOP_NPC_PENDING_MAX + 9) & 0xFF);
+    e.oid[1] = (unsigned char)((COOP_NPC_PENDING_MAX + 9) >> 8);
+    CHECK(coop_middle_npc_pending_drop(e.oid));
+    CHECK(coop_middle_npc_pending_count() == COOP_NPC_PENDING_MAX - 1);
+    coop_middle_npc_pending_reset();
+    CHECK(coop_middle_npc_pending_count() == 0);
+    CHECK(coop_middle_npc_pending_run(1, NULL, NULL) == 0);
+
+    CHECK(!coop_middle_npc_rescan_reset(0, 5000));
+    CHECK(!coop_middle_npc_rescan_reset(1000, 1900));
+    CHECK(coop_middle_npc_rescan_reset(1000, 2100));
+    CHECK(coop_middle_npc_rescan_reset(0xFFFFFF00u, 1000)); /* clock wrap */
+
+    CHECK(!coop_middle_npc_unlisted(1000, 0, 1000 + COOP_NPC_UNLISTED_NEW_MS - 1));
+    CHECK(coop_middle_npc_unlisted(1000, 0, 1000 + COOP_NPC_UNLISTED_NEW_MS));
+    CHECK(!coop_middle_npc_unlisted(1000, 2000, 2000 + COOP_NPC_UNLISTED_MS - 1));
+    CHECK(coop_middle_npc_unlisted(1000, 2000, 2000 + COOP_NPC_UNLISTED_MS));
+
+    coop_middle_npc_track_reset();
+    CHECK(!coop_middle_npc_track_suspect(42, 10000)); /* first seen now */
+    CHECK(!coop_middle_npc_track_suspect(42, 11000));
+    CHECK(coop_middle_npc_track_suspect(42, 12600)); /* never listed */
+    coop_middle_npc_track_rx(42, 12700);
+    CHECK(!coop_middle_npc_track_suspect(42, 15000));
+    CHECK(coop_middle_npc_track_suspect(42, 12700 + COOP_NPC_UNLISTED_MS));
+    CHECK(!coop_middle_npc_track_suspect(0, 99999));
+    /* bounded: many NPCs never overflow, a full probe run is no suspect */
+    for (i = 1; i <= 5000; i++) {
+        coop_middle_npc_track_rx((int64_t)i * 977, 20000);
+    }
+    coop_middle_npc_track_reset();
+}
+
 int main(void)
 {
+    test_npc_sync();
     test_rules_default_sanitize();
     test_rules_env();
     test_rules_packet();

@@ -1272,6 +1272,8 @@ typedef struct CoopDiag {
     unsigned int npc_req; /* PT26 client: asked the host for such an NPC */
     unsigned int npc_rx_on; /* PT26 client: NPC_POS switched an OF_OFF NPC on */
     unsigned int npc_rx_dead;   /* client: corpse state applied from NPC_POS */
+    unsigned int npc_rx_late;   /* pt412u client: applied once its sector loaded */
+    unsigned int npc_suspect;   /* pt412u client: world asks for NPCs the host stopped listing */
     unsigned int pc_rx;         /* PC_POS received */
     unsigned int pc_tx;         /* client: own PC_POS sent */
     unsigned int pc_drop_map;   /* PC_POS dropped: other map / map generation */
@@ -1317,6 +1319,7 @@ static void coop_lite_client_restore_pc_ask(const PacketCoopSessionSync* pkt); /
 #endif
 static void coop_lite_client_interp_tick(unsigned int now_ms);
 static void coop_lite_client_world_req_tick(unsigned int now_ms);
+static void coop_lite_client_npc_sync_tick(unsigned int now_ms);
 static void coop_lite_client_world_refresh_soon(void);
 static void coop_lite_world_state_reset(void);
 static void coop_lite_host_dev_world_mutate_tick(unsigned int now_ms);
@@ -5032,7 +5035,10 @@ typedef struct CoopNpcCacheEntry {
     int64_t obj;
     PacketCoopNpcPosEntry last;
     unsigned int sent_ms;
+    unsigned int scan_ms; /* pt412u: last tick it was in a scan */
+    unsigned int again_ms; /* pt412u: last forced send */
     uint8_t seen_by_slot; /* PT77y: slots that already got this last state */
+    uint8_t again_mask; /* pt412u: slots owed one repeat of that send */
 } CoopNpcCacheEntry;
 static CoopNpcCacheEntry coop_npc_cache[COOP_NPC_CACHE];
 static unsigned int coop_npc_pos_ms;
@@ -5991,6 +5997,8 @@ static void coop_lite_world_reset(void)
     memset(coop_npc_cache, 0, sizeof(coop_npc_cache));
     memset(coop_npc_hp, 0, sizeof(coop_npc_hp));
     coop_npc_pos_ms = 0;
+    coop_middle_npc_pending_reset(); /* pt412u */
+    coop_middle_npc_track_reset();
     for (i = 0; i < 8; i++) {
         coop_slot_hp_valid[i] = false;
         coop_slot_pc[i].valid = false;
@@ -6418,8 +6426,14 @@ static void coop_lite_host_send_npc_pos(unsigned int now_ms)
                 if (c->obj != node->obj) {
                     c->obj = node->obj;
                     c->seen_by_slot = 0;
+                    c->again_mask = 0;
                     memset(&c->last, 0, sizeof(c->last));
+                } else if (coop_middle_npc_rescan_reset(c->scan_ms, now_ms)) {
+                    /* pt412u: back after a gap out of every scan - the
+                       client may have unloaded it meanwhile: send again. */
+                    c->seen_by_slot = 0;
                 }
+                c->scan_ms = now_ms;
                 c->seen_by_slot &= (uint8_t)in_range;
                 unchanged = memcmp(&c->last, &e, sizeof(e)) == 0;
                 if (!coop_lite_npc_pos_force(c->seen_by_slot, in_range, unchanged)) {
@@ -6427,6 +6441,15 @@ static void coop_lite_host_send_npc_pos(unsigned int now_ms)
                     unsigned int keyframe = anim_is_idle(node->obj) ? COOP_NPC_KEYFRAME_IDLE_MS
                                                                      : COOP_NPC_KEYFRAME_MS;
 
+                    /* pt412u: NPC_POS is unreliable - the last state of a
+                       forced send (death, a stop) goes once more 300 ms on. */
+                    if ((c->again_mask & in_range) != 0
+                        && coop_lite_interval_elapsed(c->again_ms, now_ms, COOP_NPC_AGAIN_MS)) {
+                        coop_lite_npc_out_add(&e, c->again_mask & in_range);
+                        c->again_mask = 0;
+                        c->sent_ms = now_ms;
+                        continue;
+                    }
                     if (in_range != 0 && coop_lite_interval_elapsed(c->sent_ms, now_ms, keyframe)
                         && kf_cnt < COOP_NPC_KEYFRAME_QUEUE) {
                         kf_cache[kf_cnt] = c;
@@ -6439,6 +6462,8 @@ static void coop_lite_host_send_npc_pos(unsigned int now_ms)
                 c->last = e;
                 c->sent_ms = now_ms;
                 c->seen_by_slot = (uint8_t)in_range;
+                c->again_mask = (uint8_t)in_range; /* pt412u */
+                c->again_ms = now_ms;
                 if (in_range != 0) {
                     coop_lite_npc_out_add(&e, in_range);
                 }
@@ -6472,7 +6497,9 @@ static CoopNpcHpEntry* coop_lite_npc_hp_slot(int64_t obj)
     unsigned int h = (unsigned int)((uint64_t)obj * 2654435761u) % COOP_NPC_CACHE;
     unsigned int i;
 
-    for (i = 0; i < COOP_NPC_CACHE; i++) {
+    /* t412u: a bounded probe (the table filled up over a long session and
+       every lookup then walked all 2048 slots) */
+    for (i = 0; i < COOP_NPC_PROBES * 2; i++) {
         CoopNpcHpEntry* c = &coop_npc_hp[(h + i) % COOP_NPC_CACHE];
         if (c->obj == obj || c->obj == OBJ_HANDLE_NULL) {
             return c;
@@ -6569,14 +6596,101 @@ void coop_lite_handle_npc_req(PacketCoopObjReq* pkt)
 #endif
 }
 
+/* One NPC_POS entry onto our copy (multiplayer lock held). */
+static void coop_lite_npc_apply(int64_t obj, const PacketCoopNpcPosEntry* e)
+{
+    unsigned int flags;
+    CoopNpcHpEntry* hp;
+
+    if (obj_field_int32_get(obj, OBJ_F_TYPE) != OBJ_TYPE_NPC
+        || coop_lite_obj_is_slot_pc(obj) || !coop_lite_loc_in_map(e->loc)) {
+        return;
+    }
+    coop_diag.npc_rx++;
+    /* PT26: NPC_POS only lists what the host shows (object lists skip
+       OF_OFF): one a script switched on stayed hidden here. */
+    if ((obj_field_int32_get(obj, OBJ_F_FLAGS) & OF_OFF) != 0) {
+        tig_net_local_suspend_begin();
+        object_flags_unset(obj, OF_OFF);
+        tig_net_local_suspend_end();
+        coop_diag.npc_rx_on++;
+        tig_debug_printf("CoopLite: NPC_POS: switched on an NPC hidden here\n");
+    }
+    if (obj_field_int64_get(obj, OBJ_F_LOCATION) != e->loc
+        || obj_field_int32_get(obj, OBJ_F_OFFSET_X) != e->offset_x
+        || obj_field_int32_get(obj, OBJ_F_OFFSET_Y) != e->offset_y) {
+        sub_43E770(obj, e->loc, e->offset_x, e->offset_y);
+    }
+    if ((unsigned int)obj_field_int32_get(obj, OBJ_F_CURRENT_AID) != e->art_id
+        && !coop_lite_pose_cuts_swing_obj(obj, (tig_art_id_t)e->art_id)) {
+        object_set_current_aid(obj, (tig_art_id_t)e->art_id);
+    }
+    flags = obj_field_int32_get(obj, OBJ_F_FLAGS);
+    if ((e->flags & COOP_NPC_POS_DEAD) != 0) {
+        if ((flags & (OF_FLAT | OF_NO_BLOCK)) != (OF_FLAT | OF_NO_BLOCK)) {
+            object_flags_set(obj, OF_FLAT | OF_NO_BLOCK);
+            coop_diag.npc_rx_dead++;
+            if (coop_lite_env("ARCANUM_DEV_NPC_TRACE") != NULL) {
+                tig_debug_printf("NPCTRACE dead applied t=%u\n", (unsigned int)SDL_GetTicks());
+            }
+        }
+    } else if ((flags & OF_FLAT) != 0) {
+        object_flags_unset(obj, OF_FLAT | OF_NO_BLOCK);
+    }
+    /* Review P1-2: the host's HP is the truth (health bars, the
+       locally-dead check, and a revive on the host shows up here). */
+    if (e->hp_damage >= 0) {
+        /* PT77af: alive on the host stays alive here (Magnus). */
+        int dmg = coop_lite_npc_rx_hp_damage(e->hp_damage, (e->flags & COOP_NPC_POS_DEAD) != 0,
+            object_hp_max(obj));
+
+        if (obj_field_int32_get(obj, OBJ_F_HP_DAMAGE) != dmg) {
+            obj_field_int32_set(obj, OBJ_F_HP_DAMAGE, dmg);
+        }
+    }
+    /* PT37: so does fatigue (client-side spell cost / lost regen events
+       left companions exhausted here only). Host value wins. */
+    if (e->fatigue_damage >= 0
+        && obj_field_int32_get(obj, OBJ_F_CRITTER_FATIGUE_DAMAGE) != e->fatigue_damage) {
+        obj_field_int32_set(obj, OBJ_F_CRITTER_FATIGUE_DAMAGE, e->fatigue_damage);
+    }
+    hp = coop_lite_npc_hp_slot(obj);
+    if (hp->obj == obj && e->hp_damage > hp->hp_damage) {
+        coop_lite_float_damage(obj, hp->hp_damage, e->hp_damage);
+    }
+    hp->obj = obj;
+    hp->hp_damage = e->hp_damage;
+}
+
+/* pt412u: a pending NPC_POS entry (its sector was not loaded) now that
+   the NPC may be here; true = done with it. */
+static bool coop_lite_npc_pending_try(const PacketCoopNpcPosEntry* e, void* ctx)
+{
+    ObjectID oid;
+    int64_t obj;
+
+    (void)ctx;
+    memcpy(&oid, e->oid, sizeof(oid));
+    obj = obj_pool_perm_lookup(oid);
+    if (obj != OBJ_HANDLE_NULL) {
+        coop_diag.npc_rx_late++;
+        coop_lite_npc_apply(obj, e);
+        coop_middle_npc_track_rx(obj, coop_obj_now_ms);
+        return true;
+    }
+    if (sector_loaded(sector_id_from_loc(e->loc))) {
+        coop_lite_client_want_npc(e->oid); /* loaded and still not here */
+        return true;
+    }
+    return false;
+}
+
 void coop_lite_handle_npc_pos(PacketCoopNpcPos* pkt)
 {
     int i;
     ObjectID oid;
     int64_t obj;
     PacketCoopNpcPosEntry* e;
-    unsigned int flags;
-    CoopNpcHpEntry* hp;
 
     if (pkt == NULL || pkt->type != PACKET_COOP_NPC_POS) {
         return;
@@ -6606,64 +6720,17 @@ void coop_lite_handle_npc_pos(PacketCoopNpcPos* pkt)
                bring a second copy. */
             if (sector_loaded(sector_id_from_loc(e->loc))) {
                 coop_lite_client_want_npc(e->oid);
+            } else {
+                /* pt412u: keep it for when that sector loads (it was
+                   dropped: a far corpse stood up until the next keyframe
+                   or world prune). */
+                coop_middle_npc_pending_put(e, coop_obj_now_ms);
             }
             continue;
         }
-        if (obj_field_int32_get(obj, OBJ_F_TYPE) != OBJ_TYPE_NPC
-            || coop_lite_obj_is_slot_pc(obj) || !coop_lite_loc_in_map(e->loc)) {
-            continue;
-        }
-        coop_diag.npc_rx++;
-        /* PT26: NPC_POS only lists what the host shows (object lists skip
-           OF_OFF): one a script switched on stayed hidden here. */
-        if ((obj_field_int32_get(obj, OBJ_F_FLAGS) & OF_OFF) != 0) {
-            tig_net_local_suspend_begin();
-            object_flags_unset(obj, OF_OFF);
-            tig_net_local_suspend_end();
-            coop_diag.npc_rx_on++;
-            tig_debug_printf("CoopLite: NPC_POS: switched on an NPC hidden here\n");
-        }
-        if (obj_field_int64_get(obj, OBJ_F_LOCATION) != e->loc
-            || obj_field_int32_get(obj, OBJ_F_OFFSET_X) != e->offset_x
-            || obj_field_int32_get(obj, OBJ_F_OFFSET_Y) != e->offset_y) {
-            sub_43E770(obj, e->loc, e->offset_x, e->offset_y);
-        }
-        if ((unsigned int)obj_field_int32_get(obj, OBJ_F_CURRENT_AID) != e->art_id
-            && !coop_lite_pose_cuts_swing_obj(obj, (tig_art_id_t)e->art_id)) {
-            object_set_current_aid(obj, (tig_art_id_t)e->art_id);
-        }
-        flags = obj_field_int32_get(obj, OBJ_F_FLAGS);
-        if ((e->flags & COOP_NPC_POS_DEAD) != 0) {
-            if ((flags & (OF_FLAT | OF_NO_BLOCK)) != (OF_FLAT | OF_NO_BLOCK)) {
-                object_flags_set(obj, OF_FLAT | OF_NO_BLOCK);
-                coop_diag.npc_rx_dead++;
-            }
-        } else if ((flags & OF_FLAT) != 0) {
-            object_flags_unset(obj, OF_FLAT | OF_NO_BLOCK);
-        }
-        /* Review P1-2: the host's HP is the truth (health bars, the
-           locally-dead check, and a revive on the host shows up here). */
-        if (e->hp_damage >= 0) {
-            /* PT77af: alive on the host stays alive here (Magnus). */
-            int dmg = coop_lite_npc_rx_hp_damage(e->hp_damage, (e->flags & COOP_NPC_POS_DEAD) != 0,
-                object_hp_max(obj));
-
-            if (obj_field_int32_get(obj, OBJ_F_HP_DAMAGE) != dmg) {
-                obj_field_int32_set(obj, OBJ_F_HP_DAMAGE, dmg);
-            }
-        }
-        /* PT37: so does fatigue (client-side spell cost / lost regen events
-           left companions exhausted here only). Host value wins. */
-        if (e->fatigue_damage >= 0
-            && obj_field_int32_get(obj, OBJ_F_CRITTER_FATIGUE_DAMAGE) != e->fatigue_damage) {
-            obj_field_int32_set(obj, OBJ_F_CRITTER_FATIGUE_DAMAGE, e->fatigue_damage);
-        }
-        hp = coop_lite_npc_hp_slot(obj);
-        if (hp->obj == obj && e->hp_damage > hp->hp_damage) {
-            coop_lite_float_damage(obj, hp->hp_damage, e->hp_damage);
-        }
-        hp->obj = obj;
-        hp->hp_damage = e->hp_damage;
+        (void)coop_middle_npc_pending_drop(e->oid); /* this one is newer */
+        coop_middle_npc_track_rx(obj, coop_obj_now_ms);
+        coop_lite_npc_apply(obj, e);
     }
     multiplayer_unlock();
 }
@@ -7965,6 +8032,10 @@ static void coop_lite_diag_tick(unsigned int now_ms)
         coop_follow_carry_pending ? 1 : 0, coop_diag.force_tx, coop_diag.own_corrections, coop_diag.attack_intents,
         coop_diag.attack_approaches, coop_diag.swing_tx, coop_diag.swing_rx, coop_diag.swing_anim, coop_diag.swing_anim_fail, coop_diag.npc_sound_tx, coop_interp[0].n, coop_interp[1].n,
         coop_diag.p10_own, coop_diag.p10_peer, coop_diag.p10_npc, coop_diag.peer_anim, coop_diag.interp_lag);
+    if (!tig_net_is_host()) {
+        tig_debug_printf("CoopDiag: npcsync late=%u pending=%d suspect_req=%u\n", coop_diag.npc_rx_late,
+            coop_middle_npc_pending_count(), coop_diag.npc_suspect);
+    }
     memset(&coop_diag, 0, sizeof(coop_diag));
     coop_diag.window_ms = now_ms != 0 ? now_ms : 1;
     coop_diag.last_ping_ms = now_ms;
@@ -8219,6 +8290,7 @@ void coop_lite_ping(unsigned int now_ms)
             coop_lite_dev_inven_dump_tick(now_ms);
             coop_lite_client_dev_loot_tick(now_ms);
             coop_lite_client_exchange_tick(); /* PT80 */
+            coop_lite_client_npc_sync_tick(now_ms); /* pt412u */
             coop_lite_client_world_req_tick(now_ms);
             coop_lite_client_pickup_tick(now_ms);
             coop_lite_client_layout_tick(now_ms); /* PT53 */
@@ -16528,6 +16600,7 @@ static void coop_lite_world_apply(const CoopWorldEntry* e)
         if (type != OBJ_TYPE_NPC) {
             return;
         }
+        coop_middle_npc_track_rx(obj, coop_obj_now_ms); /* pt412u: listed */
         if ((e->kind_flags & COOP_WORLD_NPC_DEAD) != 0 && !critter_is_dead(obj)) {
             obj_field_int32_set(obj, OBJ_F_HP_DAMAGE, e->hp_damage > 0 ? e->hp_damage : 32000);
             object_set_current_aid(obj, (tig_art_id_t)e->aid);
@@ -16964,6 +17037,84 @@ static void coop_lite_client_world_req_tick(unsigned int now_ms)
     req.type = PACKET_COOP_WORLD_REQ;
     req.map = key;
     tig_net_send_app(&req, sizeof(req), 0);
+}
+
+/* pt412u: (1) NPC_POS entries kept for sectors that were not loaded are
+   applied once they are; (2) an NPC near us the host has not listed for a
+   while (a corpse it destroyed / decayed while our copy of that sector was
+   away) brings the radius world request now instead of the 30 s refresh;
+   its prune then removes it. Host-authoritative: nothing is removed here
+   on a guess. */
+static unsigned int coop_npc_sync_ms;
+static int coop_npc_sync_key = -1;
+
+static void coop_lite_client_npc_sync_tick(unsigned int now_ms)
+{
+    int64_t pc;
+    int64_t loc;
+    int64_t x;
+    int64_t y;
+    LocRect rect;
+    ObjectList objects;
+    ObjectNode* node;
+    int suspects = 0;
+    int key;
+
+    if (!coop_lite_client_world_ready() || coop_subinst_client_active()) {
+        return;
+    }
+    key = coop_lite_pose_map_key(map_current_map(), coop_map_gen);
+    if (key != coop_npc_sync_key) {
+        coop_npc_sync_key = key;
+        coop_middle_npc_pending_reset();
+        coop_middle_npc_track_reset();
+        /* t412u: object handles of the last map (a reused handle drew a
+           false damage float; the table never emptied within a session) */
+        memset(coop_npc_hp, 0, sizeof(coop_npc_hp));
+    }
+    if (coop_middle_npc_pending_count() > 0) {
+        multiplayer_lock();
+        (void)coop_middle_npc_pending_run(now_ms, coop_lite_npc_pending_try, NULL);
+        multiplayer_unlock();
+    }
+    if (!coop_lite_interval_elapsed(coop_npc_sync_ms, now_ms, 500u)) {
+        return;
+    }
+    coop_npc_sync_ms = now_ms;
+    if (coop_lite_env("ARCANUM_COOP_NO_WORLD_STATE") != NULL || key != coop_world_req_key
+        || !coop_lite_interval_elapsed(coop_world_ready_ms, now_ms, 3000u)
+        || !coop_lite_interval_elapsed(coop_world_req_ms, now_ms, COOP_NPC_SUSPECT_REQ_MS)) {
+        return;
+    }
+    pc = player_get_local_pc_obj();
+    if (pc == OBJ_HANDLE_NULL) {
+        return;
+    }
+    loc = obj_field_int64_get(pc, OBJ_F_LOCATION);
+    x = LOCATION_GET_X(loc);
+    y = LOCATION_GET_Y(loc);
+    rect.x1 = x > COOP_NPC_SUSPECT_RADIUS ? x - COOP_NPC_SUSPECT_RADIUS : 0;
+    rect.y1 = y > COOP_NPC_SUSPECT_RADIUS ? y - COOP_NPC_SUSPECT_RADIUS : 0;
+    rect.x2 = x + COOP_NPC_SUSPECT_RADIUS;
+    rect.y2 = y + COOP_NPC_SUSPECT_RADIUS;
+    object_list_rect(&rect, OBJ_TM_NPC, &objects);
+    for (node = objects.head; node != NULL; node = node->next) {
+        if (node->obj == OBJ_HANDLE_NULL || coop_lite_obj_is_slot_pc(node->obj)
+            || (obj_field_int32_get(node->obj, OBJ_F_FLAGS) & (OF_OFF | OF_DESTROYED)) != 0) {
+            continue;
+        }
+        if (coop_middle_npc_track_suspect(node->obj, now_ms)) {
+            suspects++;
+        }
+    }
+    object_list_destroy(&objects);
+    if (suspects > 0) {
+        coop_diag.npc_suspect++;
+        coop_world_req_ms = now_ms - 30000u; /* due: the tick below asks */
+        if (coop_lite_env("ARCANUM_DEV_NPC_TRACE") != NULL) {
+            tig_debug_printf("NPCTRACE suspect %d t=%u\n", suspects, (unsigned int)SDL_GetTicks());
+        }
+    }
 }
 #endif
 

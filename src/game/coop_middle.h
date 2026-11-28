@@ -747,6 +747,32 @@ void coop_middle_slot_name(int slot, char* out, size_t sz);
    send); true = consumed (not chat). */
 bool coop_middle_try_chat_command(int sender_slot, const char* text);
 
+/* ---- pt412u: NPC sync (pure; coop_lite.c hooks) ---- */
+#define COOP_NPC_PENDING_MAX 256
+#define COOP_NPC_PENDING_TTL_MS 10000u
+#define COOP_NPC_RESCAN_GAP_MS 1000u
+#define COOP_NPC_AGAIN_MS 300u /* host: one repeat of a forced send once it stops changing */
+#define COOP_NPC_TRACK_MAX 1024
+#define COOP_NPC_TRACK_PROBES 8
+#define COOP_NPC_TRACK_STALE_MS 15000u
+#define COOP_NPC_UNLISTED_NEW_MS 2500u
+#define COOP_NPC_UNLISTED_MS 7000u
+#define COOP_NPC_SUSPECT_RADIUS 16 /* < COOP_WORLD_PRUNE_RADIUS: the asked prune covers it */
+#define COOP_NPC_SUSPECT_REQ_MS 3200u /* the host answers a slot at most every 3 s */
+typedef bool (*CoopNpcPendingFn)(const PacketCoopNpcPosEntry* e, void* ctx);
+void coop_middle_npc_pending_reset(void);
+int coop_middle_npc_pending_count(void);
+void coop_middle_npc_pending_put(const PacketCoopNpcPosEntry* e, unsigned int now_ms);
+bool coop_middle_npc_pending_drop(const unsigned char* oid);
+/* fn true = applied (entry goes); false = keep until the TTL. */
+int coop_middle_npc_pending_run(unsigned int now_ms, CoopNpcPendingFn fn, void* ctx);
+bool coop_middle_npc_rescan_reset(unsigned int last_scan_ms, unsigned int now_ms);
+void coop_middle_npc_track_reset(void);
+void coop_middle_npc_track_rx(int64_t obj, unsigned int now_ms);
+bool coop_middle_npc_unlisted(unsigned int first_ms, unsigned int rx_ms, unsigned int now_ms);
+/* true: near us and the host has not listed it for a while (gone there?) */
+bool coop_middle_npc_track_suspect(int64_t obj, unsigned int now_ms);
+
 /* ---- bridge: small helpers coop_lite.c exports for Middle (game only) ---- */
 void coop_lite_mid_notice(const char* str, bool good);
 void coop_lite_mid_prompt(const char* text); /* NULL hides the Y / N panel */

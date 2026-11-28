@@ -1668,6 +1668,193 @@ size_t coop_middle_dif_record_len(const uint8_t* buf, size_t len, const void* oi
     return 0;
 }
 
+/* ---- pt412u: NPC sync (pure) -------------------------------------------- */
+
+/* Client: NPC_POS entries for an NPC whose sector is not loaded here yet
+   (the forced send of a slot entering range usually lands before the
+   client loads that sector). Kept until the sector loads, then applied. */
+static struct {
+    PacketCoopNpcPosEntry e;
+    unsigned int ms;
+    bool used;
+} coop_npc_pending[COOP_NPC_PENDING_MAX];
+static int coop_npc_pending_cnt;
+
+void coop_middle_npc_pending_reset(void)
+{
+    memset(coop_npc_pending, 0, sizeof(coop_npc_pending));
+    coop_npc_pending_cnt = 0;
+}
+
+int coop_middle_npc_pending_count(void)
+{
+    return coop_npc_pending_cnt;
+}
+
+void coop_middle_npc_pending_put(const PacketCoopNpcPosEntry* e, unsigned int now_ms)
+{
+    int i;
+    int slot = -1;
+    int oldest = -1;
+
+    if (e == NULL) {
+        return;
+    }
+    for (i = 0; i < COOP_NPC_PENDING_MAX; i++) {
+        if (!coop_npc_pending[i].used) {
+            if (slot < 0) {
+                slot = i;
+            }
+            continue;
+        }
+        if (memcmp(coop_npc_pending[i].e.oid, e->oid, sizeof(e->oid)) == 0) {
+            slot = i; /* newer state of the same NPC */
+            break;
+        }
+        if (oldest < 0 || (int)(coop_npc_pending[oldest].ms - coop_npc_pending[i].ms) > 0) {
+            oldest = i;
+        }
+    }
+    if (slot < 0) {
+        slot = oldest; /* full: the oldest goes */
+    }
+    if (!coop_npc_pending[slot].used) {
+        coop_npc_pending_cnt++;
+    }
+    coop_npc_pending[slot].e = *e;
+    coop_npc_pending[slot].ms = now_ms != 0 ? now_ms : 1u;
+    coop_npc_pending[slot].used = true;
+}
+
+bool coop_middle_npc_pending_drop(const unsigned char* oid)
+{
+    int i;
+
+    if (oid == NULL || coop_npc_pending_cnt == 0) {
+        return false;
+    }
+    for (i = 0; i < COOP_NPC_PENDING_MAX; i++) {
+        if (coop_npc_pending[i].used && memcmp(coop_npc_pending[i].e.oid, oid, 24) == 0) {
+            coop_npc_pending[i].used = false;
+            coop_npc_pending_cnt--;
+            return true;
+        }
+    }
+    return false;
+}
+
+int coop_middle_npc_pending_run(unsigned int now_ms, CoopNpcPendingFn fn, void* ctx)
+{
+    int i;
+    int done = 0;
+
+    if (fn == NULL || coop_npc_pending_cnt == 0) {
+        return 0;
+    }
+    for (i = 0; i < COOP_NPC_PENDING_MAX; i++) {
+        if (!coop_npc_pending[i].used) {
+            continue;
+        }
+        if (fn(&coop_npc_pending[i].e, ctx)) {
+            done++;
+        } else if (now_ms - coop_npc_pending[i].ms < COOP_NPC_PENDING_TTL_MS) {
+            continue;
+        }
+        coop_npc_pending[i].used = false; /* applied or expired */
+        coop_npc_pending_cnt--;
+    }
+    return done;
+}
+
+/* Host: an NPC that dropped out of every scan keeps its seen bits; when it
+   comes back the clients may have lost it (sector unloaded): resend. */
+bool coop_middle_npc_rescan_reset(unsigned int last_scan_ms, unsigned int now_ms)
+{
+    return last_scan_ms != 0 && now_ms - last_scan_ms > COOP_NPC_RESCAN_GAP_MS;
+}
+
+/* Client: when the host last listed an NPC near us. */
+typedef struct CoopNpcTrack {
+    int64_t obj;
+    unsigned int first_ms;
+    unsigned int rx_ms;
+    unsigned int touch_ms;
+} CoopNpcTrack;
+static CoopNpcTrack coop_npc_track[COOP_NPC_TRACK_MAX];
+
+void coop_middle_npc_track_reset(void)
+{
+    memset(coop_npc_track, 0, sizeof(coop_npc_track));
+}
+
+static CoopNpcTrack* coop_middle_npc_track_slot(int64_t obj, unsigned int now_ms)
+{
+    unsigned int h = (unsigned int)(((uint64_t)obj * 2654435761u) % COOP_NPC_TRACK_MAX);
+    CoopNpcTrack* free_slot = NULL;
+    unsigned int i;
+
+    for (i = 0; i < COOP_NPC_TRACK_PROBES; i++) {
+        CoopNpcTrack* t = &coop_npc_track[(h + i) % COOP_NPC_TRACK_MAX];
+
+        if (t->obj == obj) {
+            return t;
+        }
+        if (free_slot == NULL
+            && (t->obj == 0 || now_ms - t->touch_ms > COOP_NPC_TRACK_STALE_MS)) {
+            free_slot = t;
+        }
+    }
+    if (free_slot != NULL) {
+        free_slot->obj = obj;
+        free_slot->first_ms = now_ms;
+        free_slot->rx_ms = 0;
+        free_slot->touch_ms = now_ms;
+    }
+    return free_slot; /* NULL: full here - never a suspect */
+}
+
+void coop_middle_npc_track_rx(int64_t obj, unsigned int now_ms)
+{
+    CoopNpcTrack* t;
+
+    if (obj == 0) {
+        return;
+    }
+    now_ms = now_ms != 0 ? now_ms : 1u;
+    t = coop_middle_npc_track_slot(obj, now_ms);
+    if (t != NULL) {
+        t->rx_ms = now_ms;
+        t->touch_ms = now_ms;
+    }
+}
+
+bool coop_middle_npc_unlisted(unsigned int first_ms, unsigned int rx_ms, unsigned int now_ms)
+{
+    if (rx_ms == 0) {
+        /* never listed: a slot entering range gets a forced send (and one
+           repeat), so a short wait is enough */
+        return now_ms - first_ms >= COOP_NPC_UNLISTED_NEW_MS;
+    }
+    return now_ms - rx_ms >= COOP_NPC_UNLISTED_MS; /* idle keyframes are 5 s */
+}
+
+bool coop_middle_npc_track_suspect(int64_t obj, unsigned int now_ms)
+{
+    CoopNpcTrack* t;
+
+    if (obj == 0) {
+        return false;
+    }
+    now_ms = now_ms != 0 ? now_ms : 1u;
+    t = coop_middle_npc_track_slot(obj, now_ms);
+    if (t == NULL) {
+        return false;
+    }
+    t->touch_ms = now_ms;
+    return coop_middle_npc_unlisted(t->first_ms, t->rx_ms, now_ms);
+}
+
+
 #ifndef COOP_LITE_TEST_STUBS
 
 #include <SDL3/SDL.h>
