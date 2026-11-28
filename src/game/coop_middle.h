@@ -444,6 +444,7 @@ int coop_middle_sleep_minutes(int mode, int hour, int minute);
 int coop_middle_sleep_mode_from_ui(int hours_value);
 int coop_middle_sleep_count(uint8_t mask);
 /* Banner line, EN or RU (fills out, returns out). */
+bool coop_middle_sleep_prompt_wanted(bool valid, int a, int b, int self_slot, bool answered); /* t411u */
 const char* coop_middle_sleep_banner_text(char* out, size_t sz, int ready, int living, const char* name, int mode,
     bool ru);
 

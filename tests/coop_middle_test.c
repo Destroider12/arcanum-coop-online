@@ -2680,6 +2680,24 @@ static void test_m9(void)
 /* t411u: the client's sleep proposal window and the solo-instance filter. */
 static void test_t411u(void)
 {
+    int a;
+    int b;
+
+    /* host (bit 0) proposes, 3 living, we are slot 2 */
+    a = 0x01 | (COOP_SLEEP_MODE_MORNING << 8);
+    b = 0 | (3 << 8);
+    CHECK(coop_middle_sleep_prompt_wanted(true, a, b, 2, false));
+    CHECK(coop_middle_sleep_prompt_wanted(true, a, b, 1, false));
+    CHECK(!coop_middle_sleep_prompt_wanted(false, a, b, 2, false)); /* no state yet */
+    CHECK(!coop_middle_sleep_prompt_wanted(true, a, b, 2, true)); /* answered with Y / N */
+    CHECK(!coop_middle_sleep_prompt_wanted(true, 0 | (COOP_SLEEP_MODE_MORNING << 8), 0xFF | (3 << 8), 2, false)); /* cleared */
+    CHECK(!coop_middle_sleep_prompt_wanted(true, a | 0x04, b, 2, false)); /* already ready */
+    CHECK(!coop_middle_sleep_prompt_wanted(true, 0x04 | (COOP_SLEEP_MODE_8H << 8), 2 | (3 << 8), 2, false)); /* ours */
+    CHECK(coop_middle_sleep_prompt_wanted(true, 0x04 | (COOP_SLEEP_MODE_8H << 8), 2 | (3 << 8), 1, false)); /* a peer's */
+    CHECK(!coop_middle_sleep_prompt_wanted(true, a, b, 0, false)); /* the host never gets one */
+    CHECK(!coop_middle_sleep_prompt_wanted(true, a, b, 8, false));
+    CHECK(!coop_middle_sleep_prompt_wanted(true, a, 0xFF | (3 << 8), 2, false)); /* initiator none */
+
     /* the filter of a client inside a solo instance */
     CHECK(coop_subinst_filter_pass(PACKET_COOP_PARTY_STATE, COOP_PARTY_RESYNC)); /* host loaded a save */
     CHECK(!coop_subinst_filter_pass(PACKET_COOP_PARTY_STATE, COOP_PARTY_WIPE));
@@ -2690,7 +2708,7 @@ static void test_t411u(void)
     CHECK(!coop_subinst_filter_pass(PACKET_COOP_PARTY_CTRL, COOP_CTRL_FOLLOW));
     CHECK(!coop_subinst_filter_pass(PACKET_COOP_SESSION_SYNC, -1));
 
-    printf("PASS: t411u solo-instance resync filter\n");
+    printf("PASS: t411u sleep proposal prompt / solo-instance resync filter\n");
 }
 
 int main(void)

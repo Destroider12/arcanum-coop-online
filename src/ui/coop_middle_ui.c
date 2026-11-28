@@ -1536,7 +1536,9 @@ static void coop_mid_sleep_consent_open(const char* name, const char* mode, int 
     int w = hrp_iso_window_width_get();
     int h = hrp_iso_window_height_get();
 
-    if (!coop_mid_ui_inited || !coop_mid_ui_session() || !tig_net_is_host() || mainmenu_ui_is_active()) {
+    bool proposal = !tig_net_is_host(); /* t411u: a client answers the host's proposal */
+
+    if (!coop_mid_ui_inited || !coop_mid_ui_session() || mainmenu_ui_is_active()) {
         return;
     }
     coop_middle_ui_sleep_consent_close();
@@ -1561,14 +1563,15 @@ static void coop_mid_sleep_consent_open(const char* name, const char* mode, int 
     r.height = COOP_MID_CONSENT_H;
     coop_mid_fill_box(coop_mid_consent_win, &r, tig_color_make(20, 16, 12), tig_color_make(180, 145, 80));
     if (ru) {
-        snprintf(title, sizeof(title), "Запрос на сон");
+        snprintf(title, sizeof(title), proposal ? "Предложение отдохнуть" : "Запрос на сон");
         snprintf(body, sizeof(body), "%s предлагает отдохнуть (%s). Готовы: %d/%d",
             name != NULL && name[0] != '\0' ? name : "?", mode != NULL ? mode : "?", ready, total);
         snprintf(agree, sizeof(agree), "[ Согласиться (Y) ]");
-        snprintf(refuse, sizeof(refuse), "[ Отказать (N) ]");
+        snprintf(refuse, sizeof(refuse), proposal ? "[ Отказаться (N) ]" : "[ Отказать (N) ]");
     } else {
-        snprintf(title, sizeof(title), "Sleep Request");
-        snprintf(body, sizeof(body), "%s wants to sleep (%s). Ready: %d/%d",
+        snprintf(title, sizeof(title), proposal ? "Rest Proposal" : "Sleep Request");
+        snprintf(body, sizeof(body), proposal ? "%s proposes to rest (%s). Ready: %d/%d"
+                                              : "%s wants to sleep (%s). Ready: %d/%d",
             name != NULL && name[0] != '\0' ? name : "?", mode != NULL ? mode : "?", ready, total);
         snprintf(agree, sizeof(agree), "[ Agree (Y) ]");
         snprintf(refuse, sizeof(refuse), "[ Refuse (N) ]");
@@ -1603,7 +1606,8 @@ static void coop_mid_sleep_consent_open(const char* name, const char* mode, int 
     r.width -= 16;
     r.height -= 12;
     coop_mid_win_text(coop_mid_consent_win, refuse, &r, 230, 180, 160);
-    tig_debug_printf("CoopMiddle: host sleep-consent window opened (%s)\n", rest ? "rest" : "sleep");
+    tig_debug_printf("CoopMiddle: %s sleep-consent window opened (%s)\n", proposal ? "client" : "host",
+        rest ? "rest" : "sleep");
 }
 
 void coop_middle_ui_help_close(void)

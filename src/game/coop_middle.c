@@ -1339,6 +1339,19 @@ const char* coop_middle_sleep_banner_text(char* out, size_t sz, int ready, int l
     return out;
 }
 
+/* t411u: a client has a proposal to answer: someone is ready, we are not and
+   did not start it, and we have not answered this state yet. */
+bool coop_middle_sleep_prompt_wanted(bool valid, int a, int b, int self_slot, bool answered)
+{
+    int ready = a & 0xFF;
+    int initiator = b & 0xFF;
+
+    if (!valid || answered || self_slot <= 0 || self_slot >= 8 || ready == 0 || initiator >= 8) {
+        return false;
+    }
+    return (ready & (1 << self_slot)) == 0 && initiator != self_slot;
+}
+
 /* ---- M7 pure helpers ---- */
 
 uint8_t coop_middle_sleep_apply_mask(uint8_t living_mask, uint8_t subinst_mask)
@@ -5528,6 +5541,9 @@ static int coop_sleep_apply_hours; /* M7 client inside a solo instance: heal pen
 static bool coop_sleep_rx_valid; /* client: last SLEEP_STATE */
 static int coop_sleep_rx_a;
 static int coop_sleep_rx_b;
+static unsigned int coop_sleep_rx_serial; /* t411u: bumps when the state changes (never reset) */
+static unsigned int coop_sleep_answered; /* t411u: serial the player answered with Y / N */
+static unsigned int coop_sleep_prompt_shown; /* t411u: serial the proposal window shows (0 = none) */
 
 bool coop_middle_unified_sleep_on(void)
 {
@@ -5689,6 +5705,7 @@ bool coop_middle_sleep_key(bool yes)
     if (!coop_sleep_rx_valid || (coop_sleep_rx_a & 0xFF) == 0) {
         return false;
     }
+    coop_sleep_answered = coop_sleep_rx_serial; /* the proposal window stays shut until the state changes */
     coop_mid_ctrl_send(COOP_CTRL_SLEEP_VOTE, yes ? (coop_sleep_rx_a >> 8) & 0xFF : COOP_SLEEP_MODE_CANCEL, 0);
     return true;
 }
@@ -5720,10 +5737,62 @@ static bool coop_sleep_handle(const PacketCoopPartyCtrl* pkt)
     if (pkt->op != COOP_CTRL_SLEEP_STATE) {
         return true;
     }
+    if (!coop_sleep_rx_valid || coop_sleep_rx_a != pkt->a || coop_sleep_rx_b != pkt->b) {
+        coop_sleep_rx_serial++;
+        if (coop_sleep_rx_serial == 0) {
+            coop_sleep_rx_serial = 1;
+        }
+    }
     coop_sleep_rx_valid = true;
     coop_sleep_rx_a = pkt->a;
     coop_sleep_rx_b = pkt->b;
     return true;
+}
+
+/* t411u (client, every tick): the host's proposal gets the same Agree / Refuse
+   window the host sees for a client's request, plus a chat line. Until now the
+   client only had the thin banner (and none of it if the HUD was covered). */
+static void coop_sleep_client_prompt_tick(void)
+{
+    int64_t pc = player_get_local_pc_obj();
+    bool want;
+
+    want = coop_middle_unified_sleep_on() && pc != OBJ_HANDLE_NULL && !critter_is_dead(pc)
+        && !combat_turn_based_is_active() && !combat_critter_is_combat_mode_active(pc) && !coop_owt_client_active
+        && coop_middle_sleep_prompt_wanted(coop_sleep_rx_valid, coop_sleep_rx_a, coop_sleep_rx_b, sub_529520(),
+            coop_sleep_answered == coop_sleep_rx_serial);
+    if (!want) {
+        if (coop_sleep_prompt_shown != 0) {
+            coop_sleep_prompt_shown = 0;
+            coop_mid_consent_close();
+        }
+        return;
+    }
+    if (coop_sleep_prompt_shown == coop_sleep_rx_serial || coop_sleep_consent_open_fn == NULL) {
+        return;
+    }
+    {
+        char name[64];
+        bool ru = coop_lite_lang_ru();
+        int initiator = coop_sleep_rx_b & 0xFF;
+        int mode = (coop_sleep_rx_a >> 8) & 0xFF;
+        int ready = coop_middle_sleep_count((uint8_t)(coop_sleep_rx_a & 0xFF));
+        int living = (coop_sleep_rx_b >> 8) & 0xFF;
+        char line[160];
+
+        coop_middle_slot_name(initiator, name, sizeof(name));
+        if (coop_sleep_prompt_shown == 0) {
+            snprintf(line, sizeof(line),
+                ru ? "%s предлагает отдохнуть (%s). Y - согласиться, N - отказаться."
+                   : "%s proposes to rest (%s). Y = agree, N = refuse.",
+                name, coop_mid_sleep_mode_label(mode, ru));
+            coop_lite_mid_notice(line, true);
+        }
+        coop_sleep_prompt_shown = coop_sleep_rx_serial;
+        coop_sleep_consent_open_fn(name, coop_mid_sleep_mode_label(mode, ru), ready, living, false);
+        tig_debug_printf("CoopMiddle: sleep proposal from slot %d shown to the client (mode %d, %d/%d ready)\n",
+            initiator, mode, ready, living);
+    }
 }
 
 bool coop_middle_sleep_banner(char* out, size_t sz)
@@ -5962,6 +6031,8 @@ static void coop_sleep_reset_all(void)
     coop_sleep_rx_valid = false;
     coop_sleep_rx_a = 0;
     coop_sleep_rx_b = 0;
+    coop_sleep_answered = 0;
+    coop_sleep_prompt_shown = 0;
 }
 
 static void coop_m7_reset(void);
@@ -6396,6 +6467,7 @@ void coop_middle_tick(unsigned int now_ms)
     }
     if (tig_net_is_active() && !tig_net_is_host() && tig_net_is_coop_enabled()) {
         coop_status_client_tick(now_ms);
+        coop_sleep_client_prompt_tick(); /* t411u */
     }
     coop_fog_tick(now_ms); /* M4, both sides */
     coop_subinst_tick(now_ms); /* M6 */
