@@ -1,6 +1,9 @@
 #include "game/coop_lite.h"
 #include "game/coop_middle.h" /* Coop Middle hooks */
 #include "game/coop_subinst.h" /* Coop Middle M6: solo instances */
+#if defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/lsan_interface.h> /* t412u: dev leak-check */
+#endif
 
 #ifndef COOP_LITE_TEST_STUBS
 #include "game/area.h" /* PT78 */
@@ -7315,6 +7318,11 @@ int coop_lite_party_carry_list(int64_t mover, int64_t* objs, int max)
 
 void coop_lite_local_teleport_finished(void)
 {
+#ifndef COOP_LITE_TEST_STUBS
+    if (coop_lite_env("ARCANUM_DEV_NPC_TRACE") != NULL) {
+        tig_debug_printf("NPCTRACE teleport done t=%u\n", (unsigned int)SDL_GetTicks());
+    }
+#endif
     /*
      * PT23 (confirmed in a headless map-change run): after a host map change
      * the carry wait could stay armed (coop_lite_after_party_carry not
@@ -16791,6 +16799,10 @@ void coop_lite_handle_world_state(PacketCoopWorldState* pkt)
     if ((pkt->flags & COOP_WORLD_F_LAST) != 0) {
         int pruned = coop_lite_world_prune();
 
+        if (pruned > 0 && coop_lite_env("ARCANUM_DEV_NPC_TRACE") != NULL) {
+            tig_debug_printf("NPCTRACE world prune %d t=%u\n", pruned, (unsigned int)SDL_GetTicks());
+        }
+
         if (coop_lite_env("ARCANUM_COOP_WORLD_TRACE") != NULL && player_get_local_pc_obj() != OBJ_HANDLE_NULL) {
             int64_t l = obj_field_int64_get(player_get_local_pc_obj(), OBJ_F_LOCATION);
 
@@ -19840,6 +19852,78 @@ static bool coop_lite_dev_trigger_core(const char* cmd, const char* arg)
         item_list_free(items);
         tig_debug_printf("CoopLite: dev medic: '%s' follows the host: %s, bandages given %d\n", arg,
             critter_leader_get(npc) == hpc ? "yes" : "no", given);
+        return true;
+    }
+    if (strcmp(cmd, "kill-area") == 0 && tig_net_is_host()) {
+        /* t412u: every NPC (not a party member) within <arg> tiles of the host dies */
+        int r = atoi(arg) > 0 ? atoi(arg) : 30;
+        int64_t hpc = player_get_local_pc_obj();
+        int64_t loc = hpc != OBJ_HANDLE_NULL ? obj_field_int64_get(hpc, OBJ_F_LOCATION) : 0;
+        LocRect rect;
+        ObjectList objects;
+        ObjectNode* node;
+        int n = 0;
+
+        if (loc == 0) {
+            return true;
+        }
+        rect.x1 = LOCATION_GET_X(loc) > (uint64_t)r ? LOCATION_GET_X(loc) - r : 0;
+        rect.y1 = LOCATION_GET_Y(loc) > (uint64_t)r ? LOCATION_GET_Y(loc) - r : 0;
+        rect.x2 = LOCATION_GET_X(loc) + r;
+        rect.y2 = LOCATION_GET_Y(loc) + r;
+        object_list_rect(&rect, OBJ_TM_NPC, &objects);
+        for (node = objects.head; node != NULL; node = node->next) {
+            if (!critter_is_dead(node->obj) && critter_pc_leader_get(node->obj) == OBJ_HANDLE_NULL) {
+                critter_kill(node->obj);
+                n++;
+            }
+        }
+        object_list_destroy(&objects);
+        tig_debug_printf("CoopLite: dev kill-area %d: %d NPC(s) killed\n", r, n);
+        return true;
+    }
+    if (strcmp(cmd, "leak-check") == 0) {
+        /* t412u: LSan pass while running (headless runs end by a kill) */
+#if defined(__SANITIZE_ADDRESS__)
+        int leaked = __lsan_do_recoverable_leak_check();
+
+        tig_debug_printf("CoopLite: dev leak-check: %s\n", leaked ? "LEAKS (see the ASan log)" : "clean");
+#else
+        tig_debug_printf("CoopLite: dev leak-check: not an ASan build\n");
+#endif
+        return true;
+    }
+    if (strcmp(cmd, "quiet-destroy") == 0 && tig_net_is_host()) {
+        /* t412u: dead NPCs within <arg> tiles of the host vanish with no packet
+           (a corpse that decayed while the client's sector was unloaded) */
+        int r = atoi(arg) > 0 ? atoi(arg) : 30;
+        int64_t hpc = player_get_local_pc_obj();
+        int64_t loc = hpc != OBJ_HANDLE_NULL ? obj_field_int64_get(hpc, OBJ_F_LOCATION) : 0;
+        LocRect rect;
+        ObjectList objects;
+        ObjectNode* node;
+        int n = 0;
+
+        if (loc == 0) {
+            return true;
+        }
+        rect.x1 = LOCATION_GET_X(loc) > (uint64_t)r ? LOCATION_GET_X(loc) - r : 0;
+        rect.y1 = LOCATION_GET_Y(loc) > (uint64_t)r ? LOCATION_GET_Y(loc) - r : 0;
+        rect.x2 = LOCATION_GET_X(loc) + r;
+        rect.y2 = LOCATION_GET_Y(loc) + r;
+        object_list_rect(&rect, OBJ_TM_NPC, &objects);
+        multiplayer_lock();
+        tig_net_local_suspend_begin();
+        for (node = objects.head; node != NULL; node = node->next) {
+            if (critter_is_dead(node->obj)) {
+                object_destroy(node->obj);
+                n++;
+            }
+        }
+        tig_net_local_suspend_end();
+        multiplayer_unlock();
+        object_list_destroy(&objects);
+        tig_debug_printf("CoopLite: dev quiet-destroy %d: %d corpse(s) gone t=%u\n", r, n, (unsigned int)SDL_GetTicks());
         return true;
     }
     if (strcmp(cmd, "kill-npc") == 0 && tig_net_is_host()) {
