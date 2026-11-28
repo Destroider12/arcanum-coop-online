@@ -220,6 +220,7 @@ int coop_subinst_client_next(int state, int event);
    back (CANCEL) and rejoin the party. */
 #define COOP_SUBINST_STALL_MS 20000u
 bool coop_subinst_client_stalled(int state, bool holding, unsigned int since_ms, unsigned int now_ms);
+bool coop_subinst_filter_pass(int type, int sub); /* t411u: client inside: does the host packet pass */
 /* M7 review: the timed checkpoint (COOP_SUBINST_CHECKPOINT_MS) of a client
    inside. *ping_ms = the last call (0 = first call after entry: no delta).
    An explicit request is always due. While paused the timed one is skipped

@@ -2677,6 +2677,22 @@ static void test_m9(void)
     printf("PASS: M9 presets / fol NEW / alt labels / /w / protocol 62\n");
 }
 
+/* t411u: the client's sleep proposal window and the solo-instance filter. */
+static void test_t411u(void)
+{
+    /* the filter of a client inside a solo instance */
+    CHECK(coop_subinst_filter_pass(PACKET_COOP_PARTY_STATE, COOP_PARTY_RESYNC)); /* host loaded a save */
+    CHECK(!coop_subinst_filter_pass(PACKET_COOP_PARTY_STATE, COOP_PARTY_WIPE));
+    CHECK(!coop_subinst_filter_pass(PACKET_COOP_PARTY_STATE, COOP_PARTY_REST_END));
+    CHECK(coop_subinst_filter_pass(PACKET_COOP_SUBINST_CTRL, -1)); /* the lease ABORT */
+    CHECK(coop_subinst_filter_pass(PACKET_COOP_PARTY_CTRL, COOP_CTRL_SLEEP_STATE));
+    CHECK(coop_subinst_filter_pass(PACKET_COOP_PARTY_CTRL, COOP_CTRL_SLEEP_APPLY));
+    CHECK(!coop_subinst_filter_pass(PACKET_COOP_PARTY_CTRL, COOP_CTRL_FOLLOW));
+    CHECK(!coop_subinst_filter_pass(PACKET_COOP_SESSION_SYNC, -1));
+
+    printf("PASS: t411u solo-instance resync filter\n");
+}
+
 int main(void)
 {
     test_rules_default_sanitize();
@@ -2721,6 +2737,7 @@ int main(void)
     test_dif_record_len();
     test_m8();
     test_m9();
+    test_t411u();
     if (g_fail != 0) {
         fprintf(stderr, "coop_middle_test: %d check(s) failed\n", g_fail);
         return 1;

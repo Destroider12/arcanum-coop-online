@@ -1,6 +1,8 @@
 /* Coop Middle M6: client sub-instances, pure part (see coop_subinst.h). */
 
 #include "game/coop_subinst.h"
+#include "game/coop_lite.h" /* t411u: packet ids for the solo-instance filter */
+#include "game/coop_middle.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -869,6 +871,30 @@ bool coop_subinst_delta_valid(const PacketCoopSubinstDelta* pkt, int size)
 /* ======================================================================
  * Game side (not in the unit tests).
  * ==================================================================== */
+/* t411u: what a client inside a solo instance still takes from the host.
+   sub = the PARTY_CTRL op / the PARTY_STATE kind, -1 for any other type. */
+bool coop_subinst_filter_pass(int type, int sub)
+{
+    switch (type) {
+    case PACKET_COOP_SUBINST_CTRL:
+    case PACKET_COOP_SUBINST_CHUNK:
+    case PACKET_COOP_CHAT:
+    case PACKET_COOP_RULES:
+    case 2: /* player list */
+    case 3: /* game time */
+    case 68: /* lagging */
+    case 69: /* recovered */
+        return true;
+    case PACKET_COOP_PARTY_STATE:
+        return sub == COOP_PARTY_RESYNC; /* the host loaded a save: the resync takes us out of the solo map */
+    case PACKET_COOP_PARTY_CTRL:
+        return sub == COOP_CTRL_PAUSE || sub == COOP_CTRL_SLEEP_STATE || sub == COOP_CTRL_SLOT_STATUS
+            || sub == COOP_CTRL_SLEEP_APPLY; /* M7 */
+    default:
+        return false; /* the host's map: not ours while inside */
+    }
+}
+
 #ifndef COOP_LITE_TEST_STUBS
 
 #include <stdio.h>
@@ -2604,28 +2630,17 @@ void coop_subinst_handle_chunk(PacketCoopSubinstChunk* pkt)
 
 bool coop_subinst_packet_filter(int type, const void* msg)
 {
+    int sub = -1;
+
     if (!si_cl_active || tig_net_is_host()) {
         return true;
     }
-    switch (type) {
-    case PACKET_COOP_SUBINST_CTRL:
-    case PACKET_COOP_SUBINST_CHUNK:
-    case PACKET_COOP_CHAT:
-    case PACKET_COOP_RULES:
-    case 2: /* player list */
-    case 3: /* game time */
-    case 68: /* lagging */
-    case 69: /* recovered */
-        return true;
-    case PACKET_COOP_PARTY_CTRL: {
-        int op = ((const PacketCoopPartyCtrl*)msg)->op;
-
-        return op == COOP_CTRL_PAUSE || op == COOP_CTRL_SLEEP_STATE || op == COOP_CTRL_SLOT_STATUS
-            || op == COOP_CTRL_SLEEP_APPLY; /* M7 */
+    if (type == PACKET_COOP_PARTY_CTRL) {
+        sub = ((const PacketCoopPartyCtrl*)msg)->op;
+    } else if (type == PACKET_COOP_PARTY_STATE) {
+        sub = ((const PacketCoopPartyState*)msg)->kind;
     }
-    default:
-        return false; /* the host's map: not ours while inside */
-    }
+    return coop_subinst_filter_pass(type, sub);
 }
 
 void coop_subinst_note(int kind, int index, int val)
@@ -2763,10 +2778,39 @@ void coop_subinst_tick(unsigned int now_ms)
     }
 }
 
+/* t411u: the host's game reset (a save load: gamelib_reset ->
+   coop_lite_on_game_reset -> here) cleared every lease without a word: the
+   map-open hook that sends ABORT then found none, so a client inside never
+   heard of the load and stayed in its solo map. Tell them now; the party
+   resync that follows the load brings them to the loaded world. */
+static void si_host_abort_for_reset(void)
+{
+    PacketCoopSubinstCtrl pkt;
+    int slot;
+
+    if (!si_host()) {
+        return;
+    }
+    for (slot = 1; slot < 8; slot++) {
+        if (!si_leases[slot].active) {
+            continue;
+        }
+        si_ctrl_init(&pkt, COOP_SUBINST_OP_ABORT);
+        pkt.slot = slot;
+        pkt.lease_id = si_leases[slot].lease_id;
+        si_send(&pkt, sizeof(pkt), slot);
+        si_ctrl_init(&pkt, COOP_SUBINST_OP_STATE); /* the M badge goes out for the others too */
+        pkt.slot = slot;
+        si_send(&pkt, sizeof(pkt), -1);
+        tig_debug_printf("CoopSubinst: slot %d lease aborted (host game reset / load)\n", slot);
+    }
+}
+
 void coop_subinst_session_reset(void)
 {
     int slot;
 
+    si_host_abort_for_reset();
     si_client_leave("session reset");
     for (slot = 0; slot < 8; slot++) {
         coop_subinst_rx_free(&si_host_rx[slot]);
