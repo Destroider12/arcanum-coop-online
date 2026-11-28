@@ -3536,6 +3536,13 @@ bool anim_is_idle(int64_t obj)
     tig_art_id_t art_id;
 
     index = anim_find_first(obj);
+    if (index == -1) {
+        /* t412u: no animation run - the original read and wrote
+           anim_run_info[-1] here (the coop host asks for every NPC near a
+           PC every 100 ms). Nothing runs: idle when standing. */
+        art_id = obj_field_int32_get(obj, OBJ_F_CURRENT_AID);
+        return tig_art_id_anim_get(art_id) == TIG_ART_ANIM_STAND;
+    }
     run_info = &(anim_run_info[index]);
     if (run_info->current_goal != 0) {
         return false;
