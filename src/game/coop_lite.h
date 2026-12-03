@@ -795,6 +795,9 @@ struct TeleportData;
 /* teleport_do hook (client): true = turned into a request, do not teleport. */
 bool coop_lite_client_travel_intercept(const struct TeleportData* td);
 bool coop_lite_host_remote_travel_intercept(const struct TeleportData* td);
+/* t417u: script.c marks SAT_FADE_AND_TELEPORT (trains / ships) around its
+   teleport_do; only such a hop of the host PC (slot 0) is intercepted. */
+void coop_lite_host_fade_travel_mark(bool on);
 /* Coop client: open the world map to pick a destination (not to walk it). */
 bool coop_lite_client_may_open_worldmap(void);
 /* Coop client: send a Y/N travel request for a world-map destination; never walk alone. */

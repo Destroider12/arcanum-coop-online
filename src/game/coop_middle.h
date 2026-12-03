@@ -792,6 +792,8 @@ void coop_lite_mid_move_pc(int slot, int64_t pc, int64_t loc);
 int coop_lite_mid_keep_locked(void);
 void coop_lite_mid_keep(int slot, int64_t loc);
 void coop_lite_mid_center_local(void);
+/* t417u: bumps each time the pose tick sends slot's PC a FORCE pose. */
+unsigned int coop_lite_mid_force_serial(int slot);
 
 #ifdef __cplusplus
 }

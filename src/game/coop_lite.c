@@ -400,6 +400,7 @@ static uint16_t coop_map_gen;
 static CoopPoseOrder coop_pose_rx[8];
 static uint16_t coop_pose_tx_seq[8];
 static bool coop_pose_force_active[8];
+static unsigned int coop_pose_force_serial[8]; /* t417u: FORCE poses sent per slot */
 /* Client: epoch of the last correction of our own PC, and our pose seq. */
 static uint16_t coop_own_pose_epoch;
 static uint16_t coop_own_pose_seq;
@@ -8469,6 +8470,7 @@ void coop_lite_ping(unsigned int now_ms)
             }
             pkt.epoch = coop_pose_rx[slot].epoch;
             tig_net_send_app_all(&pkt, sizeof(pkt));
+            coop_pose_force_serial[slot]++;
         } else {
             pkt.epoch = 0;
             tig_net_send_pose_all(&pkt, sizeof(pkt));
@@ -21809,6 +21811,17 @@ static void coop_treq_host_ask(int slot, int map, int64_t loc, const char* via)
 
 /* PT64: a client PC stepped on a jump point / ran a scripted exit / portal
    on the HOST (its moves and scripts run here): it must not leave alone. */
+static int coop_host_fade_travel; /* t417u: depth, SAT_FADE_AND_TELEPORT */
+
+void coop_lite_host_fade_travel_mark(bool on)
+{
+    if (on) {
+        coop_host_fade_travel++;
+    } else if (coop_host_fade_travel > 0) {
+        coop_host_fade_travel--;
+    }
+}
+
 bool coop_lite_host_remote_travel_intercept(const TeleportData* td)
 {
     int slot;
@@ -21839,7 +21852,10 @@ bool coop_lite_host_remote_travel_intercept(const TeleportData* td)
         if (slot < 0 || slot >= 8) {
             return false;
         }
-        if (slot == 0 && !same) {
+        if (slot == 0 && (!same || coop_host_fade_travel == 0)) {
+            /* t417u: the host's own intra-map hops (portals, stairs, spells)
+               are normal engine teleports (teleport_process / solo hop);
+               only a scripted train / ship hop carries the party. */
             return false;
         }
         if (local_pc && slot != 0) {
@@ -21899,6 +21915,7 @@ void coop_lite_handle_party_ctrl(PacketCoopPartyCtrl* pkt) { (void)pkt; }
 bool coop_lite_client_spell_end(int mt_id) { (void)mt_id; return false; }
 bool coop_lite_client_travel_intercept(const TeleportData* td) { (void)td; return false; }
 bool coop_lite_host_remote_travel_intercept(const TeleportData* td) { (void)td; return false; }
+void coop_lite_host_fade_travel_mark(bool on) { (void)on; }
 bool coop_lite_client_may_open_worldmap(void) { return false; }
 bool coop_lite_client_worldmap_propose(int64_t loc) { (void)loc; return false; }
 bool coop_lite_travel_refuse_key(void) { return false; }
@@ -23854,6 +23871,11 @@ void coop_lite_mid_center_local(void)
     if (pc != OBJ_HANDLE_NULL) {
         location_origin_set(obj_field_int64_get(pc, OBJ_F_LOCATION));
     }
+}
+
+unsigned int coop_lite_mid_force_serial(int slot)
+{
+    return slot >= 0 && slot < 8 ? coop_pose_force_serial[slot] : 0u;
 }
 
 bool coop_lite_mid_prompt_busy(void)

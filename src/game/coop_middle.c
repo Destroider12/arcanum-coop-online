@@ -2756,9 +2756,6 @@ static void coop_mid_fade_slots(unsigned int mask, bool out)
     if (mask == 0 || !coop_mid_session_host()) {
         return;
     }
-    if ((mask & 1u) != 0) {
-        coop_mid_run_local_fade(out);
-    }
     memset(&pkt, 0, sizeof(pkt));
     pkt.type = PACKET_COOP_PARTY_CTRL;
     pkt.op = COOP_CTRL_LOCAL_FADE;
@@ -2771,6 +2768,52 @@ static void coop_mid_fade_slots(unsigned int mask, bool out)
         }
     }
     tig_net_local_suspend_resume(depth);
+    /* t417u: the host's local fade blocks (gfade_run, 1.2 s): the clients'
+       packets go first so everyone fades together. */
+    if ((mask & 1u) != 0) {
+        coop_mid_run_local_fade(out);
+    }
+}
+
+/* t417u: a passenger's FADE(0) waits until its FORCE pose went out (the
+   pose tick sends it after coop_lite_mid_move_pc), so the client never
+   fades in at the old spot; 2 s at most. */
+#define COOP_MID_FADE_IN_WAIT_MS 2000u
+static bool coop_mid_fade_in_pend[8];
+static unsigned int coop_mid_fade_in_serial[8];
+static unsigned int coop_mid_fade_in_ms[8];
+
+static void coop_mid_fade_in_after_force(unsigned int mask)
+{
+    int s;
+
+    for (s = 1; s < 8; s++) {
+        if ((mask & (1u << s)) != 0) {
+            coop_mid_fade_in_pend[s] = true;
+            coop_mid_fade_in_serial[s] = coop_lite_mid_force_serial(s);
+            coop_mid_fade_in_ms[s] = coop_mid_now_ms;
+        }
+    }
+}
+
+static void coop_mid_fade_in_tick(unsigned int now_ms)
+{
+    int s;
+
+    for (s = 1; s < 8; s++) {
+        if (!coop_mid_fade_in_pend[s]) {
+            continue;
+        }
+        if (!tig_net_client_is_active(s)) {
+            coop_mid_fade_in_pend[s] = false;
+            continue;
+        }
+        if (coop_lite_mid_force_serial(s) != coop_mid_fade_in_serial[s]
+            || (unsigned int)(now_ms - coop_mid_fade_in_ms[s]) >= COOP_MID_FADE_IN_WAIT_MS) {
+            coop_mid_fade_in_pend[s] = false;
+            coop_mid_fade_slots(1u << s, false);
+        }
+    }
 }
 
 static void coop_mid_close_dialog(int64_t pc)
@@ -2808,6 +2851,9 @@ bool coop_middle_handle_party_ctrl(const PacketCoopPartyCtrl* pkt)
     if (pkt != NULL && pkt->op == COOP_CTRL_LOCAL_FADE) {
         if (tig_net_is_host() || !coop_middle_party_ctrl_valid(pkt)) {
             return true;
+        }
+        if (pkt->a == 0) {
+            coop_lite_mid_center_local(); /* t417u: the FORCE pose landed first */
         }
         coop_mid_run_local_fade(pkt->a != 0);
         return true;
@@ -4495,6 +4541,11 @@ static unsigned int coop_owt_serial;
 static unsigned int coop_owt_markers_ms; /* host: last all-slot sweep */
 static unsigned int coop_owt_local_ms; /* host: own trip progress */
 static int coop_owt_local_roll; /* host: own trip, steps to the next roll */
+static bool coop_owt_host_moving; /* t417u: host: own trip seen last tick */
+static bool coop_owt_host_land_pend; /* t417u: trip over, the PC not moved yet */
+static bool coop_owt_host_enc; /* t417u: own trip ended in an encounter */
+static int64_t coop_owt_host_from_loc;
+static unsigned int coop_owt_host_land_ms;
 static bool coop_owt_client_active; /* client: own trip asked / running */
 
 bool coop_middle_owt_local_active(void)
@@ -4571,6 +4622,33 @@ static int mid_slot_of(int64_t obj)
     return -1;
 }
 
+static bool coop_owt_targeted(int64_t pc);
+
+/* t417u: slot s rides with leader (world map convoy, train / ship hop):
+   follows the leader, near, alive, not fighting / talking / inside / on
+   its own trip. */
+static bool coop_convoy_candidate(int leader, int s, int64_t lead_loc)
+{
+    int64_t pc;
+    int dist;
+    bool combat;
+    bool in_dialog;
+
+    if (s == leader || s < 0 || s >= 8 || (s > 0 && !tig_net_client_is_active(s))) {
+        return false;
+    }
+    pc = sub_4A2B60(s);
+    if (pc == OBJ_HANDLE_NULL || coop_follow_target[s] != leader) {
+        return false; /* cheap first: the rest scans objects */
+    }
+    dist = (int)location_dist(lead_loc, obj_field_int64_get(pc, OBJ_F_LOCATION));
+    combat = combat_critter_is_combat_mode_active(pc) || coop_owt_targeted(pc);
+    in_dialog = s == 0 ? (coop_status_local & COOP_STATUS_DIALOG) != 0
+                       : (coop_status_client[s] & COOP_STATUS_DIALOG) != 0;
+    return coop_middle_convoy_eligible(true, 1, leader, s, coop_follow_target[s], dist, !critter_is_dead(pc), combat,
+        in_dialog, coop_subinst_slot_inside(s), coop_owt[s].active || coop_convoy_leader[s] >= 0);
+}
+
 bool coop_middle_host_client_travel(int slot, int map, int64_t loc, const char* via)
 {
     const char* why = NULL;
@@ -4586,11 +4664,15 @@ bool coop_middle_host_client_travel(int slot, int map, int64_t loc, const char* 
         pc = sub_4A2B60(slot);
         if (pc != OBJ_HANDLE_NULL && loc != 0) {
             unsigned int mask = 1u << slot;
+            int64_t lead_loc = obj_field_int64_get(pc, OBJ_F_LOCATION);
             int s;
 
             coop_mid_close_dialog(pc);
+            /* t417u: the train / ship companions are the players who follow
+               this one (coop_follow_target) and stand near; convoy_leader
+               only exists during a world map trip. */
             for (s = 0; s < 8; s++) {
-                if (s != slot && coop_convoy_leader[s] == slot) {
+                if (s != slot && coop_convoy_candidate(slot, s, lead_loc)) {
                     int64_t other = sub_4A2B60(s);
                     if (other != OBJ_HANDLE_NULL) {
                         coop_mid_close_dialog(other);
@@ -4608,7 +4690,13 @@ bool coop_middle_host_client_travel(int slot, int map, int64_t loc, const char* 
                     }
                 }
             }
-            coop_mid_fade_slots(mask, false);
+            /* t417u: the host fades in at once, centred on its new spot; a
+               client only after its FORCE pose went out. */
+            if ((mask & 1u) != 0) {
+                coop_lite_mid_center_local();
+                coop_mid_fade_slots(1u, false);
+            }
+            coop_mid_fade_in_after_force(mask & ~1u);
             tig_debug_printf("CoopMiddle: slot %d same-map passenger hop to %d,%d (M9, convoy mask 0x%x)\n", slot,
                 (int)LOCATION_GET_X(loc), (int)LOCATION_GET_Y(loc), mask);
         }
@@ -4974,7 +5062,6 @@ static void coop_convoy_land(int leader, int64_t loc, bool encounter)
 {
     int s;
 
-    (void)encounter;
     for (s = 0; s < 8; s++) {
         int64_t pc;
         int64_t at;
@@ -5004,6 +5091,17 @@ static void coop_convoy_land(int leader, int64_t loc, bool encounter)
                 (int)LOCATION_GET_X(at), (int)LOCATION_GET_Y(at));
         }
         coop_convoy_leader[s] = -1;
+        /* t417u: the passenger's own ARRIVED - everyone shows it again and
+           its marker leaves the road (the leader's alone did not). */
+        at = pc != OBJ_HANDLE_NULL ? obj_field_int64_get(pc, OBJ_F_LOCATION) : 0;
+        if (at != 0) {
+            int flags = encounter ? COOP_OWT_F_ENCOUNTER : 0;
+            int wx = (int)(LOCATION_GET_X(at) >> 6);
+            int wy = (int)(LOCATION_GET_Y(at) >> 6);
+
+            coop_owt_mark_set(s, wx, wy, flags);
+            coop_owt_send(COOP_OWT_ARRIVED, s, flags, at, wx, wy, -1);
+        }
     }
 }
 
@@ -5024,7 +5122,6 @@ static void coop_convoy_attach(int leader)
     int64_t lead_pc = sub_4A2B60(leader);
     int64_t lead_loc;
     int s;
-    bool dialog;
     int n = 0;
 
     if (!coop_middle_rule_on(COOP_RULE_FREE_OVERWORLD) || map_current_map() != 1 || lead_pc == OBJ_HANDLE_NULL) {
@@ -5033,35 +5130,16 @@ static void coop_convoy_attach(int leader)
     lead_loc = obj_field_int64_get(lead_pc, OBJ_F_LOCATION);
     for (s = 0; s < 8; s++) {
         int64_t pc;
-        int dist;
-        bool combat;
-        bool in_dialog;
-        bool dead;
 
-        if (s == leader || (s > 0 && !tig_net_client_is_active(s))) {
+        if (!coop_convoy_candidate(leader, s, lead_loc)) {
             continue;
         }
         pc = sub_4A2B60(s);
-        if (pc == OBJ_HANDLE_NULL) {
-            continue;
-        }
-        dead = critter_is_dead(pc);
-        dist = (int)location_dist(lead_loc, obj_field_int64_get(pc, OBJ_F_LOCATION));
-        combat = combat_critter_is_combat_mode_active(pc) || coop_owt_targeted(pc);
-        in_dialog = false;
-        if (s == 0) {
-            in_dialog = (coop_status_local & COOP_STATUS_DIALOG) != 0;
-        } else {
-            in_dialog = (coop_status_client[s] & COOP_STATUS_DIALOG) != 0;
-        }
-        if (!coop_middle_convoy_eligible(true, 1, leader, s, coop_follow_target[s], dist, !dead, combat, in_dialog,
-                coop_subinst_slot_inside(s), coop_owt[s].active || coop_convoy_leader[s] >= 0)) {
-            continue;
-        }
         coop_owt_hide(&coop_owt[s].hid, pc);
         coop_convoy_leader[s] = leader;
         n++;
-        tig_debug_printf("CoopMiddle: convoy: slot %d joined leader %d (dist %d)\n", s, leader, dist);
+        tig_debug_printf("CoopMiddle: convoy: slot %d joined leader %d (dist %d)\n", s, leader,
+            (int)location_dist(lead_loc, obj_field_int64_get(pc, OBJ_F_LOCATION)));
     }
     if (n > 0) {
         tig_debug_printf("CoopMiddle: convoy of slot %d has %d passenger(s)\n", leader, n);
@@ -5075,6 +5153,8 @@ static void coop_convoy_share_mark(int leader, int x, int y, int flags)
     for (s = 0; s < 8; s++) {
         if (coop_convoy_leader[s] == leader) {
             coop_owt_mark_set(s, x, y, flags);
+            /* t417u: the passenger rides too, for everyone's map / hide. */
+            coop_owt_send(COOP_OWT_PROGRESS, s, flags & ~COOP_OWT_F_TELEPORT, coop_owt_sector_loc(x, y), x, y, -1);
         }
     }
 }
@@ -5431,14 +5511,45 @@ static void coop_owt_host_tick(unsigned int now_ms)
         }
     }
     if (!free_map) {
+        if (coop_owt_host_moving || coop_owt_host_land_pend) {
+            coop_owt_host_moving = false;
+            coop_owt_host_land_pend = false;
+            coop_convoy_land(0, 0, false); /* rule / map changed: just show them */
+        }
         return;
     }
     /* The host's own trip (vanilla loop, clock frozen). */
     {
         int x;
         int y;
+        bool moving = wmap_ui_coop_local_sector(&x, &y);
+        int64_t host_pc = sub_4A2B60(0);
+        int64_t host_loc = host_pc != OBJ_HANDLE_NULL ? obj_field_int64_get(host_pc, OBJ_F_LOCATION) : 0;
 
-        if (wmap_ui_coop_local_sector(&x, &y)) {
+        /* t417u: followers of the host ride along (convoy), as on a
+           client's trip; they land beside it when its PC has moved (the
+           vanilla teleport runs after the world map closes). */
+        if (moving && !coop_owt_host_moving) {
+            if (coop_owt_host_land_pend) {
+                coop_owt_host_land_pend = false; /* resumed: same convoy */
+            } else {
+                coop_owt_host_from_loc = host_loc;
+                coop_owt_host_enc = false;
+                coop_convoy_attach(0);
+            }
+        } else if (!moving && coop_owt_host_moving) {
+            coop_owt_host_land_pend = true;
+            coop_owt_host_land_ms = now_ms;
+        }
+        coop_owt_host_moving = moving;
+        if (coop_owt_host_land_pend
+            && (host_loc != coop_owt_host_from_loc
+                || (!wmap_ui_is_created() && (unsigned int)(now_ms - coop_owt_host_land_ms) >= 2000u))) {
+            coop_owt_host_land_pend = false;
+            coop_convoy_land(0, host_loc, coop_owt_host_enc);
+            coop_owt_host_enc = false;
+        }
+        if (moving) {
             if ((unsigned int)(now_ms - coop_owt_local_ms) >= COOP_OWT_PROGRESS_MS) {
                 coop_owt_local_ms = now_ms;
                 coop_owt_publish(0, x, y, COOP_OWT_F_MOVING);
@@ -5456,6 +5567,7 @@ static void coop_owt_host_tick(unsigned int now_ms)
             int64_t loc;
 
             if (pc == OBJ_HANDLE_NULL || critter_is_dead(pc) || coop_owt[slot].active
+                || coop_convoy_leader[slot] >= 0 /* t417u: rides with its leader's marker */
                 || (slot == 0 && wmap_ui_coop_local_sector(&x, &y))) {
                 continue;
             }
@@ -5481,6 +5593,7 @@ bool coop_middle_overworld_local_step(int64_t loc)
         return false;
     }
     if (coop_mid_session_host()) {
+        coop_owt_host_enc = true; /* t417u: the convoy lands ambushed too */
         coop_owt_publish(0, (int)(LOCATION_GET_X(loc) >> 6), (int)(LOCATION_GET_Y(loc) >> 6), COOP_OWT_F_ENCOUNTER);
     }
     tig_debug_printf("CoopMiddle: random encounter on the host's own world map trip at %d,%d\n",
@@ -5771,6 +5884,9 @@ static void coop_owt_reset(bool unhide)
     coop_owt_serial++;
     coop_owt_client_active = false;
     coop_owt_local_roll = 0;
+    coop_owt_host_moving = false; /* t417u */
+    coop_owt_host_land_pend = false;
+    coop_owt_host_enc = false;
 }
 
 /* ---- M5: unified sleep ---- */
@@ -6283,6 +6399,7 @@ void coop_middle_session_reset(void)
 {
     int i;
 
+    memset(coop_mid_fade_in_pend, 0, sizeof(coop_mid_fade_in_pend)); /* t417u */
     coop_rules_default(&coop_mid_rx_rules);
     coop_mid_rx_valid = false;
     if (coop_rest_active) {
@@ -6749,6 +6866,7 @@ void coop_middle_tick(unsigned int now_ms)
             coop_rest_end(COOP_REST_REFUSE_TIMEOUT, "no answer");
         }
     }
+    coop_mid_fade_in_tick(now_ms); /* t417u */
     coop_owt_host_tick(now_ms); /* M5 */
     coop_sleep_host_tick(now_ms);
     coop_collapse_host_tick(now_ms); /* M7 */

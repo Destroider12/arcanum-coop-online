@@ -2528,8 +2528,12 @@ int script_execute_action(ScriptAction* action, int line, ScriptState* state)
                 /* t405u: Lite still redirects a party PC to the host (PT79b).
                    Middle keeps the client actor; intercept / subinst handles it. */
                 coop_middle_script_fade_retarget(&teleport_data.obj);
+                coop_lite_host_fade_travel_mark(true); /* t417u: train / ship */
             }
             teleport_do(&teleport_data);
+            if (coop_host) {
+                coop_lite_host_fade_travel_mark(false);
+            }
         }
         return NEXT;
     }
