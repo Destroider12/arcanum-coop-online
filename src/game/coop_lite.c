@@ -166,6 +166,7 @@ static int64_t coop_lite_host_pc_obj(void)
 #include "game/magictech.h"
 #include "game/tf.h"
 #include "game/gamelib.h"
+#include "game/coop_manifest.h"
 #include "game/wallcheck.h"
 #include "game/stat.h"
 #include "game/timeevent.h"
@@ -8204,6 +8205,7 @@ void coop_lite_ping(unsigned int now_ms)
     coop_middle_tick(now_ms); /* Coop Middle */
 #ifndef COOP_LITE_TEST_STUBS
     int slot;
+    coop_manifest_client_notice_tick(); /* M10: show a host refusal */
     int64_t obj;
     PacketCoopPcPos pkt;
 
@@ -10392,62 +10394,94 @@ static void coop_story_send_to(int slot, const unsigned char* blob, size_t size)
    folded with the client PC's own, plus the global quest / rumor bits) and
    send it when its signature changed, the client joined or its PC changed,
    or 30 s passed (cheap insurance for a client that lost its copy). */
+static bool coop_story_dirty; /* M10: a gf/gv changed on the host: resend within ~100 ms */
+
+void coop_lite_story_note_global(void)
+{
+    coop_story_dirty = true;
+}
+
+bool coop_lite_story_applying(void)
+{
+    return coop_story_applying > 0;
+}
+
+/* One client's snapshot: the host story folded with that PC's record. */
+static void coop_story_host_slot(int slot, int64_t host_pc, unsigned int now_ms, bool force, bool* read_host)
+{
+    int64_t pc = sub_4A2B60(slot);
+    size_t size;
+    unsigned int sig;
+
+    if (pc == OBJ_HANDLE_NULL || !tig_net_client_is_active(slot)) {
+        coop_story_sent_valid[slot] = false;
+        return;
+    }
+    if (host_pc == OBJ_HANDLE_NULL) {
+        return;
+    }
+    if (!*read_host) {
+        coop_story_read_pc(host_pc, &coop_story_host);
+        coop_story_read_globals(&coop_story_host);
+        *read_host = true;
+    }
+    memcpy(&coop_story_slot, &coop_story_host, sizeof(coop_story_slot));
+    if (pc != host_pc) {
+        coop_story_read_pc(pc, &coop_story_other);
+        coop_story_merge(&coop_story_slot, &coop_story_other);
+        /* M8: under Middle, reputations stay personal (quests/rumors stay merged). */
+        if (coop_middle_free_or_sub()) {
+            coop_story_slot.n_rep = coop_story_other.n_rep;
+            memcpy(coop_story_slot.rep, coop_story_other.rep, sizeof(coop_story_slot.rep));
+            memcpy(coop_story_slot.rep_ts, coop_story_other.rep_ts, sizeof(coop_story_slot.rep_ts));
+        }
+    }
+    size = coop_story_encode(&coop_story_slot, coop_story_txblob, sizeof(coop_story_txblob));
+    if (size == 0) {
+        return;
+    }
+    sig = coop_story_blob_sig(coop_story_txblob, size);
+    if (!force && coop_story_sent_valid[slot] && sig == coop_story_sent_sig[slot] && pc == coop_story_sent_pc[slot]
+        && !coop_lite_interval_elapsed(coop_story_sent_ms[slot], now_ms, 30000u)) {
+        return;
+    }
+    coop_story_sent_valid[slot] = true;
+    coop_story_sent_sig[slot] = sig;
+    coop_story_sent_pc[slot] = pc;
+    coop_story_sent_ms[slot] = now_ms;
+    coop_story_send_to(slot, coop_story_txblob, size);
+    tig_debug_printf("CoopLite: story: slot %d snapshot sent (%d bytes, %d chunks, sig %08x%s)\n", slot,
+        (int)size, coop_story_chunk_count(size), sig, force ? ", forced" : "");
+}
+
 static void coop_lite_host_story_tick(unsigned int now_ms)
 {
     int slot;
     int64_t host_pc;
     bool read_host = false;
+    unsigned int period = (coop_story_dirty && coop_middle_free_or_sub()) ? 100u : 500u;
 
-    if (!coop_lite_interval_elapsed(coop_story_host_ms, now_ms, 500u)) {
+    if (!coop_lite_interval_elapsed(coop_story_host_ms, now_ms, period)) {
         return;
     }
+    coop_story_dirty = false;
     coop_story_host_ms = now_ms;
     host_pc = coop_lite_host_pc_obj();
     for (slot = 1; slot < 8; slot++) {
-        int64_t pc = sub_4A2B60(slot);
-        size_t size;
-        unsigned int sig;
-
-        if (pc == OBJ_HANDLE_NULL || !tig_net_client_is_active(slot)) {
-            coop_story_sent_valid[slot] = false;
-            continue;
-        }
-        if (host_pc == OBJ_HANDLE_NULL) {
-            continue;
-        }
-        if (!read_host) {
-            coop_story_read_pc(host_pc, &coop_story_host);
-            coop_story_read_globals(&coop_story_host);
-            read_host = true;
-        }
-        memcpy(&coop_story_slot, &coop_story_host, sizeof(coop_story_slot));
-        if (pc != host_pc) {
-            coop_story_read_pc(pc, &coop_story_other);
-            coop_story_merge(&coop_story_slot, &coop_story_other);
-            /* M8: under Middle, reputations stay personal (quests/rumors stay merged). */
-            if (coop_middle_free_or_sub()) {
-                coop_story_slot.n_rep = coop_story_other.n_rep;
-                memcpy(coop_story_slot.rep, coop_story_other.rep, sizeof(coop_story_slot.rep));
-                memcpy(coop_story_slot.rep_ts, coop_story_other.rep_ts, sizeof(coop_story_slot.rep_ts));
-            }
-        }
-        size = coop_story_encode(&coop_story_slot, coop_story_txblob, sizeof(coop_story_txblob));
-        if (size == 0) {
-            continue;
-        }
-        sig = coop_story_blob_sig(coop_story_txblob, size);
-        if (coop_story_sent_valid[slot] && sig == coop_story_sent_sig[slot] && pc == coop_story_sent_pc[slot]
-            && !coop_lite_interval_elapsed(coop_story_sent_ms[slot], now_ms, 30000u)) {
-            continue;
-        }
-        coop_story_sent_valid[slot] = true;
-        coop_story_sent_sig[slot] = sig;
-        coop_story_sent_pc[slot] = pc;
-        coop_story_sent_ms[slot] = now_ms;
-        coop_story_send_to(slot, coop_story_txblob, size);
-        tig_debug_printf("CoopLite: story: slot %d snapshot sent (%d bytes, %d chunks, sig %08x)\n", slot,
-            (int)size, coop_story_chunk_count(size), sig);
+        coop_story_host_slot(slot, host_pc, now_ms, false, &read_host);
     }
+}
+
+/* M10: the host's gf/gv + journal reach this client NOW (before it enters a
+   solo instance), not at the next 500 ms tick. */
+void coop_lite_host_story_send_now(int slot)
+{
+    bool read_host = false;
+
+    if (slot <= 0 || slot >= 8 || !tig_net_is_host()) {
+        return;
+    }
+    coop_story_host_slot(slot, coop_lite_host_pc_obj(), coop_obj_now_ms, true, &read_host);
 }
 
 /* Client: write the host's story into our own PC and the global tables. */
@@ -10576,6 +10610,16 @@ static void coop_lite_client_story_tick(unsigned int now_ms)
         coop_story_applied_valid = true;
         coop_story_pending = false;
     }
+}
+
+/* M10: apply a complete pending snapshot right away (solo instance entry). */
+void coop_lite_client_story_flush(void)
+{
+    if (!coop_story_pending) {
+        return;
+    }
+    coop_story_client_ms = 0;
+    coop_lite_client_story_tick(coop_obj_now_ms + 100000u);
 }
 
 void coop_lite_handle_story_sync(PacketCoopStorySync* pkt)
@@ -24811,3 +24855,93 @@ void coop_lite_handle_chat(PacketCoopChat* pkt) { (void)pkt; }
 void coop_lite_lobby_tick(unsigned int now_ms) { (void)now_ms; }
 
 #endif /* COOP_LITE_TEST_STUBS */
+
+#ifndef COOP_LITE_TEST_STUBS
+/* ---- Coop Middle M10: join handshake data check -------------------------- */
+
+static int coop_datacheck_mode = COOP_DATACHECK_WARN;
+static char coop_refuse_shown[TIG_NET_REFUSE_TEXT_MAX];
+
+static size_t coop_manifest_hello_build(unsigned char* out, size_t cap)
+{
+    CoopManifest m;
+
+    coop_manifest_build(&m, ".", gamelib_current_module_name_get());
+    return coop_manifest_encode(&m, out, cap);
+}
+
+static bool coop_manifest_hello_verify(int slot, const unsigned char* extra, size_t len, char* reason, size_t cap)
+{
+    CoopManifest host;
+    CoopManifest client;
+    CoopManifestDiff diff;
+    char en[200];
+    char ru[200];
+    int verdict;
+
+    if (coop_datacheck_mode == COOP_DATACHECK_OFF) {
+        return true;
+    }
+    coop_manifest_build(&host, ".", gamelib_current_module_name_get());
+    if (!coop_manifest_decode(extra, len, &client)) {
+        snprintf(reason, cap, "The host could not read your game data list - use the same Coop build as the host.\x1f"
+                              "Хост не смог прочитать список файлов данных - нужна та же сборка Coop, что у хоста.");
+        return false;
+    }
+    coop_manifest_compare(&host, &client, &diff);
+    verdict = coop_manifest_verdict(&diff, coop_datacheck_mode);
+    if (verdict == 0) {
+        return true;
+    }
+    coop_manifest_diff_text(&diff, host.module, client.module, false, en, sizeof(en));
+    coop_manifest_diff_text(&diff, host.module, client.module, true, ru, sizeof(ru));
+    if (verdict == 2) {
+        snprintf(reason, cap, "%s\x1f%s", en, ru);
+        return false;
+    }
+    tig_debug_printf("CoopData: slot %d joins with different data (warn only): %s\n", slot, en);
+    {
+        char line[300];
+
+        snprintf(line, sizeof(line), coop_lite_lang_ru() ? "[Co-op] Данные игрока (слот %d) отличаются: %s" : "[Co-op] Player (slot %d) has different game data: %s",
+            slot, coop_lite_lang_ru() ? ru : en);
+        coop_lite_mid_notice(line, false);
+    }
+    return true;
+}
+
+void coop_manifest_install(int mode)
+{
+    coop_datacheck_mode = mode;
+    tig_net_set_hello_hooks(coop_manifest_hello_build, coop_manifest_hello_verify);
+}
+
+/* Client tick: show the host's refusal once (own language: EN\x1fRU). */
+void coop_manifest_client_notice_tick(void)
+{
+    const char* r = tig_net_host_refuse_reason();
+    const char* sep;
+    char text[TIG_NET_REFUSE_TEXT_MAX];
+
+    if (r == NULL || r[0] == '\0' || strcmp(r, coop_refuse_shown) == 0) {
+        return;
+    }
+    snprintf(coop_refuse_shown, sizeof(coop_refuse_shown), "%s", r);
+    sep = strchr(r, '\x1f');
+    if (sep == NULL) {
+        snprintf(text, sizeof(text), "[Co-op] %s", r);
+    } else if (coop_lite_lang_ru()) {
+        snprintf(text, sizeof(text), "[Co-op] Хост отклонил вход: %s", sep + 1);
+    } else {
+        snprintf(text, sizeof(text), "[Co-op] The host refused the join: %.*s", (int)(sep - r), r);
+    }
+    coop_lite_mid_notice(text, false);
+}
+#endif
+
+#ifdef COOP_LITE_TEST_STUBS
+void coop_lite_story_note_global(void) { }
+void coop_lite_host_story_send_now(int slot) { (void)slot; }
+void coop_lite_client_story_flush(void) { }
+bool coop_lite_story_applying(void) { return false; }
+#endif

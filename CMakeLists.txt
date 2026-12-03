@@ -64,6 +64,7 @@ set(SRCS
     "src/game/combat.h"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
     "src/game/coop_rules.h"
     "src/game/coop_middle.h"
@@ -391,6 +392,7 @@ endif()
 # Headless transport loopback test (no game data / SDL window required).
 add_executable(tig_net_loopback_test
     "tests/tig_net_loopback_test.c"
+    "src/game/coop_manifest.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
     "src/net/tig_net_steam.c"
@@ -435,6 +437,7 @@ add_executable(coop_lite_policy_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
 )
 target_include_directories(coop_lite_policy_test PRIVATE
@@ -460,6 +463,7 @@ add_executable(coop_middle_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
     "src/game/coop_subinst.c"
 )
@@ -478,6 +482,13 @@ if(WIN32)
 endif()
 add_test(NAME coop_middle COMMAND coop_middle_test)
 
+add_executable(coop_manifest_test
+    "tests/coop_manifest_test.c"
+    "src/game/coop_manifest.c"
+)
+target_include_directories(coop_manifest_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+add_test(NAME coop_manifest COMMAND coop_manifest_test)
+
 add_executable(coop_story_test
     "tests/coop_story_test.c"
     "src/net/tig_net.c"
@@ -485,6 +496,7 @@ add_executable(coop_story_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
 )
 target_include_directories(coop_story_test PRIVATE
@@ -508,6 +520,7 @@ add_executable(coop_dialog_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
 )
 target_include_directories(coop_dialog_test PRIVATE
@@ -540,6 +553,7 @@ add_executable(coop_lite_dialog_filter_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
 )
 target_include_directories(coop_lite_dialog_filter_test PRIVATE
@@ -564,6 +578,7 @@ add_executable(coop_lite_session_sync_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
 )
 target_include_directories(coop_lite_session_sync_test PRIVATE
@@ -587,6 +602,7 @@ add_executable(coop_lite_net_hardening_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
 )
 target_include_directories(coop_lite_net_hardening_test PRIVATE
@@ -614,6 +630,7 @@ add_executable(coop_lite_rx_fuzz_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
     "src/game/coop_subinst.c"
 )
@@ -641,6 +658,7 @@ add_executable(coop_lite_fuzz8_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
     "src/game/coop_subinst.c"
 )
@@ -667,6 +685,7 @@ add_executable(coop_lite_net8_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
 )
 target_include_directories(coop_lite_net8_test PRIVATE
@@ -690,6 +709,7 @@ add_executable(coop_lite_stress8_test
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
+    "src/game/coop_manifest.c"
     "src/game/coop_middle.c"
 )
 target_include_directories(coop_lite_stress8_test PRIVATE

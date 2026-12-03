@@ -449,6 +449,15 @@ void coop_lite_client_drag_tick(void); /* PT54 */
 const char* coop_lite_lang_pick(const char* s, bool ru);
 const char* coop_lite_lang(const char* s);
 bool coop_lite_lang_ru(void);
+/* M10: install the HELLO data-manifest hooks (mode = COOP_DATACHECK_*) and show a host refusal. */
+void coop_manifest_install(int mode);
+/* M10 story: host gf/gv changed (script.c hook); push a snapshot to one client now; client applies a pending one now;
+   true while a snapshot is being written into the globals (suppresses solo-instance echo deltas). */
+void coop_lite_story_note_global(void);
+void coop_lite_host_story_send_now(int slot);
+void coop_lite_client_story_flush(void);
+bool coop_lite_story_applying(void);
+void coop_manifest_client_notice_tick(void);
 /* PT53: top-left of a w x h panel centred in a sw x sh viewport (clamped to 0). */
 void coop_lite_center_rect(int sw, int sh, int w, int h, int* x, int* y);
 

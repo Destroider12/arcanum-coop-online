@@ -1462,6 +1462,7 @@ static int si_grant_packed(int slot, int map, int64_t loc, bool from_sub, uint8_
     pkt.dest_map = map;
     pkt.total_bytes = (int)wire_len;
     pkt.total_chunks = coop_subinst_chunk_count(wire_len);
+    coop_lite_host_story_send_now(slot); /* M10: fresh gf/gv + journal before the GRANT (same ordered channel) */
     si_send(&pkt, sizeof(pkt), slot);
     si_send_payload(si_next_lease, wire, wire_len, slot);
     free(wire);
@@ -2534,6 +2535,7 @@ static void si_client_handle_ctrl(PacketCoopSubinstCtrl* pkt)
         if (!si_cl_active) {
             si_cl_host_map = map_is_valid() ? map_current_map() : 0;
         }
+        coop_lite_client_story_flush(); /* M10: the host's snapshot sent just before this GRANT */
         si_cl_lease = pkt->lease_id;
         si_cl_map = pkt->map_id;
         si_cl_loc = pkt->dest_loc;
@@ -2608,6 +2610,7 @@ static void si_client_handle_chunk(PacketCoopSubinstChunk* pkt)
         tig_net_local_suspend_begin(); /* local authority from here on */
     }
     tig_net_set_local_authority(true); /* AI, doors, loot, traps, dialogs, story: ours */
+    coop_lite_client_story_flush(); /* M10: nothing older than the GRANT may land after we are alone */
     si_client_event(COOP_SUBINST_EV_ARCHIVE_OK);
     si_cl_enter_pending = true;
     si_cl_entered = false;
@@ -2664,6 +2667,9 @@ void coop_subinst_note(int kind, int index, int val)
 
     if (!si_cl_active || si_cl_lease == 0 || si_cl_state != COOP_SUBINST_ST_ACTIVE) {
         return;
+    }
+    if (kind != COOP_SUBINST_DELTA_XP && coop_lite_story_applying()) {
+        return; /* M10: the host's own snapshot being written is not our change */
     }
     memset(&pkt, 0, sizeof(pkt));
     pkt.type = PACKET_COOP_SUBINST_DELTA;

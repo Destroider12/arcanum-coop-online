@@ -2094,7 +2094,7 @@ static void test_autolevel(void)
     CHECK(coop_middle_party_xp_target(xp, 1) == 2100);
     CHECK(coop_middle_party_xp_target(xp, 0) == -1);
     CHECK(coop_middle_party_xp_target(NULL, 3) == -1);
-    CHECK(TIG_NET_PROTOCOL == 62);
+    CHECK(TIG_NET_PROTOCOL == 63);
 }
 
 /* M7 review: the subinst client's timed checkpoint clock. */
@@ -2442,7 +2442,7 @@ static void test_m8(void)
     const char* names[4];
     bool ok[4];
 
-    CHECK(TIG_NET_PROTOCOL == 62);
+    CHECK(TIG_NET_PROTOCOL == 63);
     CHECK(sizeof(PacketCoopNpcStats) == 0x144);
     CHECK(COOP_NPC_SPELL_TECH == 25);
     CHECK(offsetof(PacketCoopNpcStats, spell_tech) == 0xE0);
@@ -2582,7 +2582,7 @@ static void test_m9(void)
     CoopSubinstFolRec out[COOP_SUBINST_MAX_FOLLOWERS];
     int n;
 
-    CHECK(TIG_NET_PROTOCOL == 62);
+    CHECK(TIG_NET_PROTOCOL == 63);
     CHECK(sizeof(PacketCoopNpcStats) == 0x144);
     CHECK(COOP_NPC_SPELL_TECH == 25);
     CHECK(COOP_MID_CHAT_KIND_MAX == 15);

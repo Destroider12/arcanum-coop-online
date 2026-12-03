@@ -3781,3 +3781,9 @@ Tests: `tig_net_transport` checks the log budget (first 20, then every
 1000th). nbuild ctest 16/16, ASan ctest 16/16, win64 exe + launcher built.
 
 Not tested in play.
+
+## Coop Middle M10: data check at join, gf/gv push before a solo instance (protocol 63)
+
+- **Handshake.** HELLO now carries the client's module name plus a manifest: size and a sampled CRC-32 of the rules `.dat` in the game folder and of `Modules/<module>.dat` with its `.patchN` files. Exe, ini, cfg, loose files, language/art/sound/HighRes `.dat` are never hashed, so HighRes / MVT / UAP installs and other language editions match. The host refuses on a **module name** mismatch; a **.dat hash** mismatch only warns (log + a red line on the host) by default. The refusal text goes back to the client (EN, or RU with `ARCANUM_COOP_LANG=ru`) and lists the differing files.
+- **Host option.** `-datacheck off|warn|strict` (or `ARCANUM_COOP_DATACHECK`): `off` compares nothing, `warn` is the default, `strict` also refuses on any `.dat` difference.
+- **Story / gf / gv.** The host's global flags/vars were already pushed inside the story snapshot (every 500 ms on change, Lite and Middle). M10 adds: under Middle a gf/gv change goes out within ~100 ms; the host pushes a fresh snapshot to a client right before it grants a solo-instance lease, and the client applies it at GRANT and again when the map archive is in (before it is alone). Applying a snapshot no longer echoes `SUBINST_DELTA` back. Lite 1.0 behaviour and wire are unchanged. LightScheme is not synced: it is derived from map properties, sector data and game time (no script or gameplay sets it).

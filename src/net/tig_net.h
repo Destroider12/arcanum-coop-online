@@ -31,7 +31,7 @@ extern "C" {
 #define TIG_NET_MAX_PACKET 16384
 /* Co-op wire protocol revision, exchanged in WELCOME / NAME. Bump it when a
    packet layout changes: mismatched builds refuse each other cleanly. */
-#define TIG_NET_PROTOCOL 62 /* Coop Middle M9 (was 61 after M8 NpcStats spell_tech 25; M8 was 61, autolevel/M7 60; Coop Lite 1.0 stays on 52; M1 53, M2 54, M3 55, M4 56, M5 57, M6 58, M7 59):
+#define TIG_NET_PROTOCOL 63 /* Coop Middle M10: HELLO carries the data manifest (module + .dat hashes), CTRL_REFUSE with a reason text; (62 = M9, was 61 after M8 NpcStats spell_tech 25; M8 was 61, autolevel/M7 60; Coop Lite 1.0 stays on 52; M1 53, M2 54, M3 55, M4 56, M5 57, M6 58, M7 59):
                                M1 PACKET_COOP_RULES + REST_ASK / REST_REFUSE + loot feed;
                                M2 COOP_BARTER_OPEN_TRADE, COOP_CTRL_SLOT_STATUS, trade chat lines;
                                M3 PACKET_COOP_PING (168), COOP_CTRL_PAUSE, /tp chat lines;
@@ -69,6 +69,16 @@ void tig_net_configure_host(int port);
 void tig_net_configure_join(const char* host, int port);
 /* Client: the host was refused for a protocol mismatch (no rejoin). */
 bool tig_net_host_refused(void);
+
+/* M10: extra HELLO payload. build() fills the client's manifest (returns the
+   byte count, <= cap); verify() runs on the host with the bytes after the
+   fixed HELLO and returns false (with a reason text) to refuse the join. */
+typedef size_t (*TigNetHelloBuildFn)(unsigned char* out, size_t cap);
+typedef bool (*TigNetHelloVerifyFn)(int slot, const unsigned char* extra, size_t len, char* reason, size_t cap);
+#define TIG_NET_REFUSE_TEXT_MAX 420
+void tig_net_set_hello_hooks(TigNetHelloBuildFn build, TigNetHelloVerifyFn verify);
+/* Client: the text the host sent when it refused us ("" if none). */
+const char* tig_net_host_refuse_reason(void);
 
 int tig_net_start_client(void);
 void tig_net_start_server(void);

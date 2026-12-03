@@ -445,6 +445,7 @@ void script_global_var_set(int index, int value)
     script_global_vars[index] = value;
     if (changed) {
         coop_subinst_note(COOP_SUBINST_DELTA_GV, index, value); /* Coop Middle M6: solo instance -> host */
+        coop_lite_story_note_global(); /* M10: host -> clients within ~100 ms */
     }
 }
 
@@ -463,6 +464,7 @@ void script_global_flag_set(int index, int value)
     script_global_flags[index / 32] |= value << (index % 32);
     if (old != (value & 1)) {
         coop_subinst_note(COOP_SUBINST_DELTA_GF, index, value & 1); /* Coop Middle M6 */
+        coop_lite_story_note_global(); /* M10 */
     }
 }
 

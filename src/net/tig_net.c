@@ -34,6 +34,9 @@ void tig_debug_printf(const char* fmt, ...)
 
 #define TIG_NET_CTRL_WELCOME 1
 #define TIG_NET_CTRL_NAME 2
+/* M10: host -> client, why the join was refused (text, EN/RU chosen by the host). */
+#define TIG_NET_CTRL_REFUSE 3
+#define TIG_NET_REFUSE_TEXT 420
 /* Review PT24 #1: the client's NAME/HELLO travels on the APP channel as its
    very first app packet ("NAME" magic, outside the 0..255 app type range),
    so ENet's per-channel ordering guarantees it precedes CHAR_OFFER etc.
@@ -56,6 +59,26 @@ typedef struct TigNetCtrlName {
     int protocol; /* TIG_NET_PROTOCOL */
 } TigNetCtrlName;
 
+typedef struct TigNetCtrlRefuse {
+    int magic; /* TIG_NET_CTRL_REFUSE */
+    char text[TIG_NET_REFUSE_TEXT];
+} TigNetCtrlRefuse;
+
+static TigNetHelloBuildFn hello_build_hook;
+static TigNetHelloVerifyFn hello_verify_hook;
+static char host_refuse_reason[TIG_NET_REFUSE_TEXT];
+
+void tig_net_set_hello_hooks(TigNetHelloBuildFn build, TigNetHelloVerifyFn verify)
+{
+    hello_build_hook = build;
+    hello_verify_hook = verify;
+}
+
+const char* tig_net_host_refuse_reason(void)
+{
+    return host_refuse_reason;
+}
+
 _Static_assert(sizeof(TigNetCtrlWelcome) == 16, "WELCOME wire layout");
 _Static_assert(sizeof(TigNetCtrlName) == 12 + TIG_NET_MAX_NAME, "NAME/HELLO wire layout");
 
@@ -67,6 +90,7 @@ typedef struct TigNetClient {
     bool refused; /* host: protocol mismatch, disconnect pending */
     bool handshaken; /* host: valid HELLO (protocol) received */
     unsigned int connect_ms; /* host: for the handshake timeout */
+    unsigned int refuse_at; /* host: M10 REFUSE sent, disconnect due then (0 = none) */
     char name[TIG_NET_MAX_NAME];
 } TigNetClient;
 
@@ -499,6 +523,21 @@ static void tig_net_handle_ctrl(const void* data, size_t size, int from_slot)
     }
 
     memcpy(&magic, data, sizeof(magic));
+    if (magic == TIG_NET_CTRL_REFUSE) {
+        if (is_host || from_slot != 0 || size < sizeof(int) + 1) {
+            return;
+        }
+        memset(host_refuse_reason, 0, sizeof(host_refuse_reason));
+        memcpy(host_refuse_reason, (const char*)data + sizeof(int),
+            size - sizeof(int) < sizeof(host_refuse_reason) - 1 ? size - sizeof(int) : sizeof(host_refuse_reason) - 1);
+        tig_debug_printf("tig_net: host refused the join: %s\n", host_refuse_reason);
+        host_refused = true;
+        if (clients[0].peer != NULL) {
+            tp->disconnect(clients[0].peer, false);
+        }
+        return;
+    }
+
     if (magic == TIG_NET_CTRL_WELCOME) {
         TigNetCtrlWelcome welcome_copy;
         const TigNetCtrlWelcome* welcome = &welcome_copy;
@@ -580,6 +619,32 @@ static void tig_net_handle_ctrl(const void* data, size_t size, int from_slot)
         if (clients[from_slot].handshaken) {
             return; /* duplicate */
         }
+        if (hello_verify_hook != NULL) {
+            char reason[TIG_NET_REFUSE_TEXT];
+
+            reason[0] = '\0';
+            if (!hello_verify_hook(from_slot, (const unsigned char*)data + sizeof(TigNetCtrlName),
+                    size - sizeof(TigNetCtrlName), reason, sizeof(reason))) {
+                TigNetCtrlRefuse ref;
+
+                memset(&ref, 0, sizeof(ref));
+                ref.magic = TIG_NET_CTRL_REFUSE;
+                snprintf(ref.text, sizeof(ref.text), "%s", reason);
+                tig_debug_printf("tig_net: refusing slot %d: %s\n", from_slot, reason);
+                clients[from_slot].refused = true;
+                if (clients[from_slot].peer != NULL) {
+                    /* Let the text reach the client first: the disconnect
+                       follows from the pump (ENet drops queued data on disconnect). */
+                    tig_net_send_ctrl_to_peer(clients[from_slot].peer, &ref, sizeof(ref));
+                    tp->flush();
+                    clients[from_slot].refuse_at = tp->now_ms() + 300u;
+                    if (clients[from_slot].refuse_at == 0) {
+                        clients[from_slot].refuse_at = 1;
+                    }
+                }
+                return;
+            }
+        }
         name_pkt.name[TIG_NET_MAX_NAME - 1] = '\0';
         strncpy(clients[from_slot].name, name_pkt.name, TIG_NET_MAX_NAME - 1);
         clients[from_slot].name[TIG_NET_MAX_NAME - 1] = '\0';
@@ -593,14 +658,20 @@ static void tig_net_handle_ctrl(const void* data, size_t size, int from_slot)
 /* Client: first packet on the APP channel, sent the moment ENet connects. */
 static void tig_net_send_hello(TigNetTPeer* peer)
 {
+    unsigned char buf[sizeof(TigNetCtrlName) + 2048];
     TigNetCtrlName hello;
+    size_t extra = 0;
 
     memset(&hello, 0, sizeof(hello));
     hello.magic = TIG_NET_APP_HELLO;
     hello.slot = 0; /* the host uses the authenticated peer, not this */
     strncpy(hello.name, local_name, TIG_NET_MAX_NAME - 1);
     hello.protocol = TIG_NET_PROTOCOL;
-    if (tp->send(&peer, 1, TIG_NET_CHANNEL_APP, &hello, sizeof(hello), true) != 1) {
+    memcpy(buf, &hello, sizeof(hello));
+    if (hello_build_hook != NULL) {
+        extra = hello_build_hook(buf + sizeof(hello), sizeof(buf) - sizeof(hello)); /* M10: data manifest */
+    }
+    if (tp->send(&peer, 1, TIG_NET_CHANNEL_APP, buf, sizeof(hello) + extra, true) != 1) {
         return;
     }
     tp->flush();
@@ -679,6 +750,7 @@ void tig_net_configure_join(const char* host, int port)
     want_join = true;
     want_host = false;
     host_refused = false; /* a new join target gets a fresh check */
+    host_refuse_reason[0] = '\0';
     if (host != NULL) {
         strncpy(join_host, host, sizeof(join_host) - 1);
         join_host[sizeof(join_host) - 1] = '\0';
@@ -950,6 +1022,7 @@ void tig_net_pump(void)
                 clients[slot].refused = false;
                 clients[slot].handshaken = false;
                 clients[slot].connect_ms = tp->now_ms();
+                clients[slot].refuse_at = 0;
                 snprintf(clients[slot].name, sizeof(clients[slot].name), "Player%d", slot);
 
                 memset(&welcome, 0, sizeof(welcome));
@@ -1038,6 +1111,10 @@ void tig_net_pump(void)
         int i;
 
         for (i = 1; i < max_players; i++) {
+            if (clients[i].peer != NULL && clients[i].refuse_at != 0 && (int)(now - clients[i].refuse_at) >= 0) {
+                clients[i].refuse_at = 0;
+                tp->disconnect(clients[i].peer, false);
+            }
             if (clients[i].peer != NULL && !clients[i].handshaken && !clients[i].refused
                 && now - clients[i].connect_ms > TIG_NET_HANDSHAKE_TIMEOUT_MS) {
                 tig_debug_printf("tig_net: slot %d sent no valid handshake in %u ms - disconnecting\n",

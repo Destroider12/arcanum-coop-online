@@ -19,6 +19,7 @@
 
 #include "game/ai.h"
 #include "game/coop_lite.h"
+#include "game/coop_manifest.h"
 #include "game/coop_middle.h" /* Coop Middle M7 autosave */
 #include "game/coop_menu.h"
 #include "game/anim.h"
@@ -265,6 +266,13 @@ int main(int argc, char** argv)
         const char* val = NULL;
 
         tig_net_set_coop_enabled(true);
+        {
+            const char* dc = NULL;
+            const char* env = getenv("ARCANUM_COOP_DATACHECK");
+
+            coop_manifest_install(coop_manifest_mode_parse(
+                coop_arg_find(argc, argv, "-datacheck", &dc) && dc != NULL ? dc : env, COOP_DATACHECK_WARN));
+        }
         tig_net_set_connect_wait(coop_connect_wait_pump);
         if (coop_arg_find(argc, argv, "-host", &val)) {
             int port = TIG_NET_DEFAULT_PORT;
