@@ -1668,6 +1668,40 @@ size_t coop_middle_dif_record_len(const uint8_t* buf, size_t len, const void* oi
     return 0;
 }
 
+/* ---- t417u: review fixes (pure) ------------------------------------------ */
+
+/* sa.c arrays are sparse: obj_arrayfield_length_set(obj, fld, k) removes key
+   k only, it never truncates (PT54d). Removes keys hi-1 .. lo; returns how
+   many keys it was asked to drop. */
+int coop_middle_arr_drop_keys(int lo, int hi, CoopArrDropFn drop, void* ctx)
+{
+    int k;
+    int n = 0;
+
+    if (drop == NULL || lo < 0 || hi <= lo) {
+        return 0;
+    }
+    for (k = hi - 1; k >= lo; k--) {
+        drop(ctx, k);
+        n++;
+    }
+    return n;
+}
+
+/* PC build commit: the host's copy may have more XP than the returned
+   client (xp_mult_pct > 100, dscale, plvl while the client was inside);
+   the larger total stays (then level_recalc grants the levels). */
+int coop_middle_commit_xp(int host_xp, int client_xp)
+{
+    if (host_xp < 0) {
+        host_xp = 0;
+    }
+    if (client_xp < 0) {
+        client_xp = 0;
+    }
+    return host_xp > client_xp ? host_xp : client_xp;
+}
+
 /* ---- pt412u: NPC sync (pure) -------------------------------------------- */
 
 /* Client: NPC_POS entries for an NPC whose sector is not loaded here yet
@@ -4675,6 +4709,18 @@ void coop_middle_script_fade_retarget(int64_t* obj)
    carry of a map change then left the host's followers behind here, and a
    same-map teleport read the stale handle (crash in sub_4D3D60, t403u).
    Called inside the FOLLOWERS handler (lock + local suspend held). */
+typedef struct CoopMidArrRef {
+    int64_t obj;
+    int fld;
+} CoopMidArrRef;
+
+static void coop_mid_arr_drop_cb(void* ctx, int key)
+{
+    const CoopMidArrRef* r = (const CoopMidArrRef*)ctx;
+
+    obj_arrayfield_length_set(r->obj, r->fld, key);
+}
+
 void coop_middle_client_followers_fix(const PacketCoopFollowers* pkt)
 {
     int slot;
@@ -4734,7 +4780,16 @@ void coop_middle_client_followers_fix(const PacketCoopFollowers* pkt)
         for (i = 0; i < n; i++) {
             obj_arrayfield_obj_set(pc, OBJ_F_CRITTER_FOLLOWER_IDX, i, out[i]);
         }
-        obj_arrayfield_length_set(pc, OBJ_F_CRITTER_FOLLOWER_IDX, n);
+        {
+            /* t417u: length_set removes one key (sparse sa.c, PT54d): drop
+               every key from n up, or 2+ dropped followers left a tail. */
+            CoopMidArrRef ref;
+
+            ref.obj = pc;
+            ref.fld = OBJ_F_CRITTER_FOLLOWER_IDX;
+            (void)coop_middle_arr_drop_keys(n, (before > n ? before : n) + COOP_FOLLOWERS_MAX * 2,
+                coop_mid_arr_drop_cb, &ref);
+        }
         tig_debug_printf("CoopMiddle: followers: slot %d list repaired (%d listed before, %d now)\n", slot, before, n);
         ui_follower_refresh();
     }

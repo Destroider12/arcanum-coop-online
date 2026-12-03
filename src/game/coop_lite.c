@@ -24145,9 +24145,23 @@ static bool coop_lite_oid_in_blobs(const CoopBundleBlobs* b, ObjectID oid)
    take the client's quantity), then the vitals. All blobs are checked
    before anything changes; false = nothing changed. */
 
+typedef struct CoopArrRef {
+    int64_t obj;
+    int fld;
+} CoopArrRef;
+
+static void coop_lite_arr_drop_cb(void* ctx, int key)
+{
+    const CoopArrRef* r = (const CoopArrRef*)ctx;
+
+    obj_arrayfield_length_set(r->obj, r->fld, key); /* removes key `key` only */
+}
+
 static void coop_lite_copy_u32_array(int64_t dst, int64_t src, int fld, int cap)
 {
     int n = obj_arrayfield_length_get(src, fld);
+    int old_n = obj_arrayfield_length_get(dst, fld);
+    CoopArrRef ref;
     int i;
 
     if (n < 0) {
@@ -24156,7 +24170,14 @@ static void coop_lite_copy_u32_array(int64_t dst, int64_t src, int fld, int cap)
     if (n > cap) {
         n = cap;
     }
-    obj_arrayfield_length_set(dst, fld, 0);
+    if (old_n < 0) {
+        old_n = 0;
+    }
+    /* t417u: length_set(dst, fld, 0) removed only key 0 - a shorter list
+       kept its old tail. Drop every old key (sparse: scan past the count). */
+    ref.obj = dst;
+    ref.fld = fld;
+    (void)coop_middle_arr_drop_keys(0, old_n + COOP_ARR_SCAN_SLACK, coop_lite_arr_drop_cb, &ref);
     for (i = 0; i < n; i++) {
         obj_arrayfield_uint32_set(dst, fld, i, obj_arrayfield_uint32_get(src, fld, i));
     }

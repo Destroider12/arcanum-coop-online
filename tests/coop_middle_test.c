@@ -2789,8 +2789,54 @@ static void test_npc_sync(void)
     coop_middle_npc_track_reset();
 }
 
+/* t417u: sparse sa.c arrays - length_set(k) removes key k only. A fake
+   sparse array: keys present as bits. */
+static void fake_drop(void* ctx, int key)
+{
+    unsigned long long* bits = (unsigned long long*)ctx;
+
+    if (key >= 0 && key < 64) {
+        *bits &= ~(1ull << key);
+    }
+}
+
+static void test_t417u_arrays(void)
+{
+    unsigned long long bits;
+    int k;
+
+    /* copy_u32_array: old list of 10 keys, new list of 7 (shrinks by 3). */
+    bits = 0x3FFull; /* keys 0..9 */
+    fake_drop(&bits, 0); /* the old code: length_set(dst, fld, 0) */
+    CHECK((bits & 0x380ull) != 0); /* ...left the tail 7..9 */
+    bits = 0x3FFull;
+    CHECK(coop_middle_arr_drop_keys(0, 10 + 16, fake_drop, &bits) == 26);
+    CHECK(bits == 0);
+    for (k = 0; k < 7; k++) {
+        bits |= 1ull << k; /* rewrite 0..n-1 */
+    }
+    CHECK(bits == 0x7Full);
+    /* followers_fix: 5 followers, 2 broken handles dropped -> n = 3. */
+    bits = 0x1Full;
+    CHECK(coop_middle_arr_drop_keys(3, 5 + 16, fake_drop, &bits) == 18);
+    CHECK(bits == 0x7ull); /* keys 3 and 4 gone, 0..2 kept */
+    /* a sparse tail past the count goes too */
+    bits = 0x7ull | (1ull << 12);
+    (void)coop_middle_arr_drop_keys(3, 3 + 16, fake_drop, &bits);
+    CHECK(bits == 0x7ull);
+    CHECK(coop_middle_arr_drop_keys(4, 4, fake_drop, &bits) == 0);
+    CHECK(coop_middle_arr_drop_keys(0, 5, NULL, &bits) == 0);
+
+    /* PC build commit keeps the larger XP total */
+    CHECK(coop_middle_commit_xp(5000, 3000) == 5000);
+    CHECK(coop_middle_commit_xp(3000, 5000) == 5000);
+    CHECK(coop_middle_commit_xp(-1, 0) == 0);
+    CHECK(coop_middle_commit_xp(4000, 4000) == 4000);
+}
+
 int main(void)
 {
+    test_t417u_arrays();
     test_npc_sync();
     test_rules_default_sanitize();
     test_rules_env();

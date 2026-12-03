@@ -747,6 +747,11 @@ void coop_middle_slot_name(int slot, char* out, size_t sz);
    send); true = consumed (not chat). */
 bool coop_middle_try_chat_command(int sender_slot, const char* text);
 
+/* ---- t417u: review fixes (pure) ---- */
+typedef void (*CoopArrDropFn)(void* ctx, int key);
+int coop_middle_arr_drop_keys(int lo, int hi, CoopArrDropFn drop, void* ctx);
+int coop_middle_commit_xp(int host_xp, int client_xp);
+
 /* ---- pt412u: NPC sync (pure; coop_lite.c hooks) ---- */
 #define COOP_NPC_PENDING_MAX 256
 #define COOP_NPC_PENDING_TTL_MS 10000u
