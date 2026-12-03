@@ -1702,6 +1702,85 @@ int coop_middle_commit_xp(int host_xp, int client_xp)
     return host_xp > client_xp ? host_xp : client_xp;
 }
 
+/* t417u: the F10 cheat sheet and /help text. ASCII '-' only: the game
+   fonts have no U+2014 (it drew as a box). */
+static const char* const coop_mid_help_keys_ru[] = {
+    "Клавиши:",
+    "Alt - лут / замки / ловушки",
+    "F9 - сетевой HUD",
+    "F10 - эта справка",
+    "Pause - общая пауза",
+    "СКМ / Alt+ПКМ - пинг",
+    "Ctrl+ЛКМ / ПКМ по портрету - обмен",
+    "G - следование / караван",
+    "Y / N - сон / переход",
+    "F7 / F8 - сейв / лоад",
+    "Esc или F10 закрывает панель",
+};
+static const char* const coop_mid_help_cmds_ru[] = {
+    "Команды чата:",
+    "/tp [имя]",
+    "/stuck",
+    "/gather",
+    "/w <имя> <текст>",
+    "/who",
+    "/rules",
+    "/help",
+};
+static const char* const coop_mid_help_keys_en[] = {
+    "Hotkeys:",
+    "Alt - loot / locks / traps",
+    "F9 - net HUD",
+    "F10 - this help",
+    "Pause - shared pause",
+    "MMB / Alt+RMB - ping",
+    "Ctrl+LMB / RMB on portrait - trade",
+    "G - follow / convoy",
+    "Y / N - sleep / travel",
+    "F7 / F8 - save / load",
+    "Esc or F10 closes this panel",
+};
+static const char* const coop_mid_help_cmds_en[] = {
+    "Chat commands:",
+    "/tp [name]",
+    "/stuck",
+    "/gather",
+    "/w <name> <text>",
+    "/who",
+    "/rules",
+    "/help",
+};
+
+const char* coop_middle_help_title(bool ru)
+{
+    return ru ? "Кооп - подсказка" : "Co-op cheat sheet";
+}
+
+int coop_middle_help_lines(bool ru, int col, const char* const** out)
+{
+    if (out == NULL) {
+        return 0;
+    }
+    if (col == 0) {
+        *out = ru ? coop_mid_help_keys_ru : coop_mid_help_keys_en;
+        return ru ? (int)(sizeof(coop_mid_help_keys_ru) / sizeof(coop_mid_help_keys_ru[0]))
+                  : (int)(sizeof(coop_mid_help_keys_en) / sizeof(coop_mid_help_keys_en[0]));
+    }
+    if (col == 1) {
+        *out = ru ? coop_mid_help_cmds_ru : coop_mid_help_cmds_en;
+        return ru ? (int)(sizeof(coop_mid_help_cmds_ru) / sizeof(coop_mid_help_cmds_ru[0]))
+                  : (int)(sizeof(coop_mid_help_cmds_en) / sizeof(coop_mid_help_cmds_en[0]));
+    }
+    *out = NULL;
+    return 0;
+}
+
+const char* coop_middle_help_cmd_text(bool ru)
+{
+    return ru ? "[Кооп] Команды: /tp [имя], /stuck, /gather, /w <имя> <текст>, /who, /rules, /help. F10 - шпаргалка."
+              : "[Co-op] Commands: /tp [name], /stuck, /gather, /w <name> <text>, /who, /rules, /help. F10 for the cheat sheet.";
+}
+
 /* ---- pt412u: NPC sync (pure) -------------------------------------------- */
 
 /* Client: NPC_POS entries for an NPC whose sector is not loaded here yet
@@ -3804,9 +3883,7 @@ static void coop_cmd_help(int to_slot)
 {
     bool ru = coop_lite_lang_ru();
 
-    coop_cmd_info(to_slot, ru
-        ? "[Кооп] Команды: /tp [имя], /stuck, /gather, /w <имя> <текст>, /who, /rules, /help. F10 — шпаргалка."
-        : "[Co-op] Commands: /tp [name], /stuck, /gather, /w <name> <text>, /who, /rules, /help. F10 for the cheat sheet.");
+    coop_cmd_info(to_slot, coop_middle_help_cmd_text(ru));
 }
 
 static void coop_cmd_whisper(int sender_slot, const char* want, const char* msg)

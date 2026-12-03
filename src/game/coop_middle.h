@@ -751,6 +751,10 @@ bool coop_middle_try_chat_command(int sender_slot, const char* text);
 typedef void (*CoopArrDropFn)(void* ctx, int key);
 int coop_middle_arr_drop_keys(int lo, int hi, CoopArrDropFn drop, void* ctx);
 int coop_middle_commit_xp(int host_xp, int client_xp);
+const char* coop_middle_help_title(bool ru);
+/* col 0 = hotkeys, 1 = chat commands; returns the line count. */
+int coop_middle_help_lines(bool ru, int col, const char* const** out);
+const char* coop_middle_help_cmd_text(bool ru);
 
 /* ---- pt412u: NPC sync (pure; coop_lite.c hooks) ---- */
 #define COOP_NPC_PENDING_MAX 256

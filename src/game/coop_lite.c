@@ -9438,7 +9438,7 @@ void coop_lite_party_notice_text(int kind, unsigned int countdown_ms, bool local
             (countdown_ms + 999u) / 1000u, (countdown_ms + 999u) / 1000u); /* PT52i */
         break;
     case COOP_PARTY_WIPE_CANCEL:
-        snprintf(buf, size, "%s", "Кто-то поднялся — загрузка отменена. / Someone got back up - reload cancelled.");
+        snprintf(buf, size, "%s", "Кто-то поднялся - загрузка отменена. / Someone got back up - reload cancelled.");
         break;
     case COOP_PARTY_RELOADING:
         snprintf(buf, size, "%s", "Загружаем последнее сохранение лидера... / Reloading the party leader's last save...");
@@ -9447,7 +9447,7 @@ void coop_lite_party_notice_text(int kind, unsigned int countdown_ms, bool local
         snprintf(buf, size, "%s", "Лидер группы загрузился. Переподключение... / The party leader reloaded. Rejoining...");
         break;
     case COOP_PARTY_NO_SAVE:
-        snprintf(buf, size, "%s", "Нет сохранения — группа поднимается. / No save to reload - the party gets back up.");
+        snprintf(buf, size, "%s", "Нет сохранения - группа поднимается. / No save to reload - the party gets back up.");
         break;
     case COOP_PARTY_CAUGHT_THIEF:
         snprintf(buf, size, "%s", "Пойман на краже! / Caught pickpocketing!");
@@ -9465,11 +9465,11 @@ void coop_lite_party_notice_text(int kind, unsigned int countdown_ms, bool local
         snprintf(buf, size, "%s", "Для разговора лидер группы должен быть рядом и свободен. / The party leader must be close by (and free) to talk.");
         break;
     case COOP_PARTY_REST_BEGIN:
-        snprintf(buf, size, "%s", local_is_host ? "" : "Лидер группы отдыхает — время идёт для всех. / The party leader rests - time passes for everyone.");
+        snprintf(buf, size, "%s", local_is_host ? "" : "Лидер группы отдыхает - время идёт для всех. / The party leader rests - time passes for everyone.");
         break;
     case COOP_PARTY_WMAP_OPEN:
         snprintf(buf, size, "%s", local_is_host ? ""
-                : "Лидер группы на карте мира — вы путешествуете вместе. Подождите... / The party leader is on the world map - you travel together. Please wait...");
+                : "Лидер группы на карте мира - вы путешествуете вместе. Подождите... / The party leader is on the world map - you travel together. Please wait...");
         break;
     default:
         buf[0] = '\0';
@@ -21471,7 +21471,7 @@ bool coop_lite_travel_key(void)
         coop_travel_client_sent = COOP_TRAVEL_READY;
         coop_travel_send(COOP_CTRL_TRAVEL_STATE, COOP_TRAVEL_READY, 0, -1);
         if (coop_travel_show_hook != NULL) {
-            coop_travel_show_text("Лидер группы собирается в путь. Вы готовы — ждём остальных.\nParty leader is setting off. You are ready - waiting for the others.");
+            coop_travel_show_text("Лидер группы собирается в путь. Вы готовы - ждём остальных.\nParty leader is setting off. You are ready - waiting for the others.");
         }
     }
     return true;
@@ -21556,7 +21556,7 @@ static void coop_travel_tick(unsigned int now_ms)
         return;
     }
     coop_travel_draw_ms = now_ms != 0 ? now_ms : 1;
-    snprintf(text, sizeof(text), "Готовы %d/%d. Ждём:%s. Y — отправиться сразу.\nReady %d/%d. Waiting:%s. Y - go now.", ready, living, names, ready, living, names);
+    snprintf(text, sizeof(text), "Готовы %d/%d. Ждём:%s. Y - отправиться сразу.\nReady %d/%d. Waiting:%s. Y - go now.", ready, living, names, ready, living, names);
     if (coop_travel_show_hook != NULL) {
         coop_travel_show_text(text);
     }
@@ -21616,7 +21616,7 @@ void coop_lite_handle_party_ctrl(PacketCoopPartyCtrl* pkt)
         if ((coop_travel_far || busy) && coop_travel_show_hook != NULL) {
             char text[512];
 
-            snprintf(text, sizeof(text), "Лидер группы собирается в путь%s. Y — готов.\nParty leader is setting off%s. Y - ready.",
+            snprintf(text, sizeof(text), "Лидер группы собирается в путь%s. Y - готов.\nParty leader is setting off%s. Y - ready.",
                 coop_travel_far ? " (вы далеко)" : "", coop_travel_far ? " (you are far)" : "");
             coop_travel_show_text(text);
         }

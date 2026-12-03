@@ -50,7 +50,10 @@ static bool coop_mid_ui_inited;
 
 static bool coop_mid_ui_session(void)
 {
-    return tig_net_is_active() && tig_net_is_coop_enabled();
+    /* t417u: inside a solo instance the client holds local authority
+       (tig_net_is_active() reads false while suspended); F10 / trade /
+       pings still belong to the co-op session. */
+    return (tig_net_is_active() || coop_subinst_client_active()) && tig_net_is_coop_enabled();
 }
 
 static void coop_mid_ui_notice(const char* en, const char* ru, bool good)
@@ -1641,53 +1644,11 @@ static void coop_mid_help_render(void)
     TigRect r;
     TigRect dirty;
     bool ru = coop_lite_lang_ru();
-    const char* title = ru ? "Кооп — подсказка" : "Co-op cheat sheet";
-    const char* keys_ru[] = {
-        "Клавиши:",
-        "Alt — лут / замки / ловушки",
-        "F9 — сетевой HUD",
-        "F10 — эта справка",
-        "Pause — общая пауза",
-        "СКМ / Alt+ПКМ — пинг",
-        "Ctrl+ЛКМ / ПКМ по портрету — обмен",
-        "G — следование / караван",
-        "Y / N — сон / переход",
-        "F7 / F8 — сейв / лоад",
-        "Esc или F10 закрывает панель",
-    };
-    const char* cmds_ru[] = {
-        "Команды чата:",
-        "/tp [имя]",
-        "/stuck",
-        "/gather",
-        "/w <имя> <текст>",
-        "/who",
-        "/rules",
-        "/help",
-    };
-    const char* keys_en[] = {
-        "Hotkeys:",
-        "Alt — loot / locks / traps",
-        "F9 — net HUD",
-        "F10 — this help",
-        "Pause — shared pause",
-        "MMB / Alt+RMB — ping",
-        "Ctrl+LMB / RMB on portrait — trade",
-        "G — follow / convoy",
-        "Y / N — sleep / travel",
-        "F7 / F8 — save / load",
-        "Esc or F10 closes this panel",
-    };
-    const char* cmds_en[] = {
-        "Chat commands:",
-        "/tp [name]",
-        "/stuck",
-        "/gather",
-        "/w <name> <text>",
-        "/who",
-        "/rules",
-        "/help",
-    };
+    const char* title = coop_middle_help_title(ru);
+    const char* const* keys = NULL;
+    const char* const* cmds = NULL;
+    int keys_n = coop_middle_help_lines(ru, 0, &keys);
+    int cmds_n = coop_middle_help_lines(ru, 1, &cmds);
     int w = coop_mid_iso_w > 0 ? coop_mid_iso_w : hrp_iso_window_width_get();
     int h = coop_mid_iso_h > 0 ? coop_mid_iso_h : hrp_iso_window_height_get();
 
@@ -1723,13 +1684,8 @@ static void coop_mid_help_render(void)
     tig_font_push(coop_mid_ui_font(220, 200, 140));
     tig_font_write(coop_mid_help_vb, title, &r, &dirty);
     tig_font_pop();
-    if (ru) {
-        coop_mid_help_write_col(keys_ru, (int)(sizeof(keys_ru) / sizeof(keys_ru[0])), 16, 36, 220, 210, 190);
-        coop_mid_help_write_col(cmds_ru, (int)(sizeof(cmds_ru) / sizeof(cmds_ru[0])), COOP_MID_HELP_W / 2 + 4, 36, 220, 210, 190);
-    } else {
-        coop_mid_help_write_col(keys_en, (int)(sizeof(keys_en) / sizeof(keys_en[0])), 16, 36, 220, 210, 190);
-        coop_mid_help_write_col(cmds_en, (int)(sizeof(cmds_en) / sizeof(cmds_en[0])), COOP_MID_HELP_W / 2 + 4, 36, 220, 210, 190);
-    }
+    coop_mid_help_write_col(keys, keys_n, 16, 36, 220, 210, 190);
+    coop_mid_help_write_col(cmds, cmds_n, COOP_MID_HELP_W / 2 + 4, 36, 220, 210, 190);
     coop_mid_help_rect.width = COOP_MID_HELP_W;
     coop_mid_help_rect.height = COOP_MID_HELP_H;
     coop_mid_help_rect.x = w > COOP_MID_HELP_W ? (w - COOP_MID_HELP_W) / 2 : 0;
@@ -2048,6 +2004,12 @@ void coop_middle_ui_exit(void)
         tig_video_buffer_destroy(coop_mid_edge_vb);
         coop_mid_edge_vb = NULL;
     }
+    if (coop_mid_help_vb != NULL) {
+        tig_video_buffer_destroy(coop_mid_help_vb); /* t417u: leaked per session */
+        coop_mid_help_vb = NULL;
+    }
+    coop_mid_help_shown = false;
+    coop_mid_help_on = false;
     coop_mid_edge_draw_n = 0;
     coop_mid_banner_shown = false;
     coop_mid_ping_draw_n = 0;
@@ -2095,4 +2057,8 @@ void coop_middle_ui_resize(GameResizeInfo* resize_info)
     coop_mid_banner_shown = false;
     coop_mid_ping_draw_n = 0;
     coop_mid_edge_draw_n = 0;
+    /* t417u: the panel was placed for the old window size - F10 again
+       re-renders it centred. */
+    coop_mid_help_shown = false;
+    coop_mid_help_on = false;
 }

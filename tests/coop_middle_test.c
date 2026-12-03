@@ -2834,8 +2834,41 @@ static void test_t417u_arrays(void)
     CHECK(coop_middle_commit_xp(4000, 4000) == 4000);
 }
 
+static int t417u_has_em_dash(const char* str)
+{
+    return str != NULL && strstr(str, "\xE2\x80\x94") != NULL;
+}
+
+static void test_t417u_help(void)
+{
+    int ru;
+    int col;
+
+    for (ru = 0; ru < 2; ru++) {
+        CHECK(!t417u_has_em_dash(coop_middle_help_title(ru != 0)));
+        CHECK(!t417u_has_em_dash(coop_middle_help_cmd_text(ru != 0)));
+        for (col = 0; col < 2; col++) {
+            const char* const* lines = NULL;
+            int n = coop_middle_help_lines(ru != 0, col, &lines);
+            int i;
+
+            CHECK(n > 0 && lines != NULL);
+            for (i = 0; i < n; i++) {
+                CHECK(lines[i] != NULL && !t417u_has_em_dash(lines[i]));
+            }
+        }
+    }
+    CHECK(strstr(coop_middle_help_cmd_text(false), "/help") != NULL);
+    CHECK(strstr(coop_middle_help_cmd_text(true), "F10 - ") != NULL);
+    {
+        const char* const* lines = NULL;
+        CHECK(coop_middle_help_lines(false, 2, &lines) == 0 && lines == NULL);
+    }
+}
+
 int main(void)
 {
+    test_t417u_help();
     test_t417u_arrays();
     test_npc_sync();
     test_rules_default_sanitize();
