@@ -1652,6 +1652,12 @@ static void si_host_dismiss_missing(int slot, int64_t pc, const CoopSubinstFolRe
     if (pc == OBJ_HANDLE_NULL) {
         return;
     }
+    /* t417u: a full section may have been cut at FOL_MAX by the client
+       (more followers than fit); its absent ones are not "gone". */
+    if (n >= COOP_SUBINST_FOL_MAX) {
+        tig_debug_printf("CoopSubinst: follower section full (%d) - nobody dismissed\n", n);
+        return;
+    }
     object_list_all_followers(pc, &objects);
     for (node = objects.head; node != NULL; node = node->next) {
         ObjectID oid;
@@ -1664,6 +1670,13 @@ static void si_host_dismiss_missing(int slot, int64_t pc, const CoopSubinstFolRe
         }
     }
     object_list_destroy(&objects);
+    if (dn == 0) {
+        return;
+    }
+    /* t417u: the host's local authority over these NPCs, as the other
+       commit steps (clients learn through FOLLOWERS / NPC_POS / world). */
+    multiplayer_lock();
+    tig_net_local_suspend_begin();
     for (i = 0; i < dn; i++) {
         ObjectID oid = obj_get_id(drop[i]);
         tig_debug_printf("CoopSubinst: dismissing follower missing from the commit section\n");
@@ -1672,6 +1685,8 @@ static void si_host_dismiss_missing(int slot, int64_t pc, const CoopSubinstFolRe
         coop_lite_host_object_destroyed(drop[i]);
         object_destroy(drop[i]);
     }
+    tig_net_local_suspend_end();
+    multiplayer_unlock();
 }
 
 static void si_host_apply_fol(int slot, int64_t pc, CoopSubinstSection fol, bool spawn)

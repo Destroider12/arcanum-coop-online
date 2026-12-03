@@ -24183,6 +24183,105 @@ static void coop_lite_copy_u32_array(int64_t dst, int64_t src, int fld, int cap)
     }
 }
 
+/* t417u: one item blob of a returned bundle: an item type, a prototype we
+   have, inner lengths inside the bytes (obj_read_mem trusts them). */
+static bool coop_lite_item_blob_ok(const uint8_t* blob, int size)
+{
+    ObjectID proto_oid;
+    int type;
+
+    if (blob == NULL || size < COOP_BLOB_TYPE_AT + 4) {
+        return false;
+    }
+    memcpy(&type, blob + COOP_BLOB_TYPE_AT, sizeof(type));
+    memcpy(&proto_oid, blob + COOP_BLOB_PROTO_AT, sizeof(proto_oid));
+    return type >= OBJ_TYPE_WEAPON && type <= OBJ_TYPE_GENERIC
+        && obj_pool_perm_lookup(proto_oid) != OBJ_HANDLE_NULL
+        && coop_lite_obj_blob_bounded(blob, size);
+}
+
+/* t417u: put an item into owner's inventory at loc, or at a free spot when
+   loc is taken (two steps, as the M6 reconcile does). */
+static void coop_lite_item_place(int64_t item, int64_t owner, int loc)
+{
+    int free_loc = -1;
+    int slots[960];
+
+    if (item_check_insert(item, owner, &free_loc) != ITEM_CANNOT_OK) {
+        free_loc = -1;
+    }
+    if (IS_WEAR_INV_LOC(loc)) {
+        if (item_wield_get(owner, loc) != OBJ_HANDLE_NULL && free_loc != -1) {
+            loc = free_loc;
+        }
+    } else {
+        item_inventory_slots_get(owner, slots);
+        if (!item_inventory_slots_has_room_for(item, owner, loc, slots) && free_loc != -1) {
+            loc = free_loc;
+        }
+    }
+    item_insert(item, owner, loc);
+}
+
+/* t417u: owner's pack to the bundle's item list (blobs 1..n-1, already
+   checked): our items the bundle no longer has go, new ones are read with
+   their OIDs, made dynamic and put in. Caller holds the net suspend. */
+static void coop_lite_pack_reconcile(int64_t owner, const CoopBundleBlobs* blobs, int* added_out, int* removed_out)
+{
+    int64_t have[COOP_CHAR_MAX_ITEMS];
+    int have_n;
+    ObjectID x;
+    int i;
+    int added = 0;
+    int removed = 0;
+
+    coop_lite_inv_list_repair(owner); /* PT54d: a sparse list reads short */
+    /* Our items the client no longer carries (used, dropped, sold, given inside). */
+    have_n = obj_arrayfield_length_get(owner, OBJ_F_CRITTER_INVENTORY_LIST_IDX);
+    if (have_n > COOP_CHAR_MAX_ITEMS) {
+        have_n = COOP_CHAR_MAX_ITEMS;
+    }
+    for (i = 0; i < have_n; i++) {
+        have[i] = obj_arrayfield_handle_get(owner, OBJ_F_CRITTER_INVENTORY_LIST_IDX, i);
+    }
+    for (i = 0; i < have_n; i++) {
+        if (have[i] != OBJ_HANDLE_NULL && !coop_lite_oid_in_blobs(blobs, obj_get_id(have[i]))) {
+            item_remove(have[i]);
+            object_destroy(have[i]);
+            removed++;
+        }
+    }
+    /* New items (found inside): read with their OIDs, into the pack. */
+    for (i = 1; i < blobs->n; i++) {
+        int64_t item = OBJ_HANDLE_NULL;
+
+        memcpy(&x, blobs->blob[i] + COOP_BLOB_OID_AT, sizeof(x));
+        if (x.type == OID_TYPE_NULL || obj_pool_perm_lookup(x) != OBJ_HANDLE_NULL) {
+            continue; /* ours already (or taken: never alias another object) */
+        }
+        if (!obj_read_mem((uint8_t*)blobs->blob[i], &item) || item == OBJ_HANDLE_NULL) {
+            tig_debug_printf("CoopLite: M6 reconcile: item blob %d not read\n", i);
+            continue;
+        }
+        obj_load_postprocess(item);
+        /* t404u: it came from another map (found inside): dynamic, as the
+           engine's teleport makes carried items. Left static, a host save
+           wrote it as a dif of a base object this map never had and the
+           save could not be loaded (start merchant on ShopMap). */
+        obj_field_int32_set(item, OBJ_F_FLAGS,
+            obj_field_int32_get(item, OBJ_F_FLAGS) | OF_DYNAMIC);
+        coop_lite_item_place(item, owner, obj_field_int32_get(item, OBJ_F_ITEM_INV_LOCATION));
+        added++;
+    }
+    coop_lite_inv_list_repair(owner);
+    if (added_out != NULL) {
+        *added_out += added;
+    }
+    if (removed_out != NULL) {
+        *removed_out += removed;
+    }
+}
+
 /* M8: copy the returned PC's build (stats, skills, spells/tech, schematics,
    blessings, curses, fate) off the char bundle. The blob is read with a
    nulled OID so obj_read_mem cannot steal the host PC's identity. */
@@ -24371,8 +24470,6 @@ bool coop_lite_host_pc_reconcile(int64_t pc, const uint8_t* bundle, size_t bundl
     CoopBundleBlobs blobs;
     ObjectID pc_oid;
     ObjectID x;
-    int64_t have[COOP_CHAR_MAX_ITEMS];
-    int have_n;
     int count = 0;
     int type;
     int i;
@@ -24403,74 +24500,14 @@ bool coop_lite_host_pc_reconcile(int64_t pc, const uint8_t* bundle, size_t bundl
             return false;
         }
         for (i = 1; i < blobs.n; i++) {
-            ObjectID proto_oid;
-
-            memcpy(&type, blobs.blob[i] + COOP_BLOB_TYPE_AT, sizeof(type));
-            memcpy(&proto_oid, blobs.blob[i] + COOP_BLOB_PROTO_AT, sizeof(proto_oid));
-            if (type < OBJ_TYPE_WEAPON || type > OBJ_TYPE_GENERIC || obj_pool_perm_lookup(proto_oid) == OBJ_HANDLE_NULL
-                || !coop_lite_obj_blob_bounded(blobs.blob[i], (int)blobs.size[i])) {
+            if (!coop_lite_item_blob_ok(blobs.blob[i], (int)blobs.size[i])) {
                 tig_debug_printf("CoopLite: M6 reconcile: item blob %d refused\n", i);
                 return false;
             }
         }
 
         tig_net_local_suspend_begin();
-        coop_lite_inv_list_repair(pc); /* PT54d: a sparse list reads short */
-        /* Our items the client no longer carries (used, dropped, sold, given inside). */
-        have_n = obj_arrayfield_length_get(pc, OBJ_F_CRITTER_INVENTORY_LIST_IDX);
-        if (have_n > COOP_CHAR_MAX_ITEMS) {
-            have_n = COOP_CHAR_MAX_ITEMS;
-        }
-        for (i = 0; i < have_n; i++) {
-            have[i] = obj_arrayfield_handle_get(pc, OBJ_F_CRITTER_INVENTORY_LIST_IDX, i);
-        }
-        for (i = 0; i < have_n; i++) {
-            if (have[i] != OBJ_HANDLE_NULL && !coop_lite_oid_in_blobs(&blobs, obj_get_id(have[i]))) {
-                item_remove(have[i]);
-                object_destroy(have[i]);
-                removed++;
-            }
-        }
-        /* New items (found inside): read with their OIDs, into the pack. */
-        for (i = 1; i < blobs.n; i++) {
-            int64_t item = OBJ_HANDLE_NULL;
-            int loc;
-            int free_loc = -1;
-            int slots[960];
-
-            memcpy(&x, blobs.blob[i] + COOP_BLOB_OID_AT, sizeof(x));
-            if (x.type == OID_TYPE_NULL || obj_pool_perm_lookup(x) != OBJ_HANDLE_NULL) {
-                continue; /* ours already (or taken: never alias another object) */
-            }
-            if (!obj_read_mem((uint8_t*)blobs.blob[i], &item) || item == OBJ_HANDLE_NULL) {
-                tig_debug_printf("CoopLite: M6 reconcile: item blob %d not read\n", i);
-                continue;
-            }
-            obj_load_postprocess(item);
-            /* t404u: it came from another map (found inside): dynamic, as the
-               engine's teleport makes carried items. Left static, a host save
-               wrote it as a dif of a base object this map never had and the
-               save could not be loaded (start merchant on ShopMap). */
-            obj_field_int32_set(item, OBJ_F_FLAGS,
-                obj_field_int32_get(item, OBJ_F_FLAGS) | OF_DYNAMIC);
-            loc = obj_field_int32_get(item, OBJ_F_ITEM_INV_LOCATION);
-            if (item_check_insert(item, pc, &free_loc) != ITEM_CANNOT_OK) {
-                free_loc = -1;
-            }
-            if (IS_WEAR_INV_LOC(loc)) {
-                if (item_wield_get(pc, loc) != OBJ_HANDLE_NULL && free_loc != -1) {
-                    loc = free_loc;
-                }
-            } else {
-                item_inventory_slots_get(pc, slots);
-                if (!item_inventory_slots_has_room_for(item, pc, loc, slots) && free_loc != -1) {
-                    loc = free_loc;
-                }
-            }
-            item_insert(item, pc, loc);
-            added++;
-        }
-        coop_lite_inv_list_repair(pc);
+        coop_lite_pack_reconcile(pc, &blobs, &added, &removed);
         tig_net_local_suspend_end();
         coop_lite_host_pc_commit_build(pc, blobs.blob[0], (int)blobs.size[0]);
     }
@@ -24520,24 +24557,7 @@ bool coop_lite_host_pc_reconcile(int64_t pc, const uint8_t* bundle, size_t bundl
             item_remove(moved[k]);
         }
         for (k = 0; k < moved_n; k++) {
-            int loc = moved_loc[k];
-            int free_loc = -1;
-            int slots[960];
-
-            if (item_check_insert(moved[k], pc, &free_loc) != ITEM_CANNOT_OK) {
-                free_loc = -1;
-            }
-            if (IS_WEAR_INV_LOC(loc)) {
-                if (item_wield_get(pc, loc) != OBJ_HANDLE_NULL && free_loc != -1) {
-                    loc = free_loc;
-                }
-            } else {
-                item_inventory_slots_get(pc, slots);
-                if (!item_inventory_slots_has_room_for(moved[k], pc, loc, slots) && free_loc != -1) {
-                    loc = free_loc;
-                }
-            }
-            item_insert(moved[k], pc, loc);
+            coop_lite_item_place(moved[k], pc, moved_loc[k]);
         }
         if (moved_n > 0) {
             coop_lite_inv_list_repair(pc);
@@ -24555,6 +24575,35 @@ bool coop_lite_host_pc_reconcile(int64_t pc, const uint8_t* bundle, size_t bundl
 }
 
 
+/* t417u: the follower bundle's NPC blob: an NPC with this follower's OID,
+   a prototype we have, inner lengths inside the bytes; all item blobs too. */
+static bool coop_lite_follower_blobs_ok(const CoopBundleBlobs* blobs, const ObjectID* oid)
+{
+    ObjectID x;
+    ObjectID proto_oid;
+    int type;
+    int i;
+
+    if (blobs->n < 1 || blobs->blob[0] == NULL || (int)blobs->size[0] <= COOP_BLOB_OID_AT + 24) {
+        return false;
+    }
+    memcpy(&type, blobs->blob[0] + COOP_BLOB_TYPE_AT, sizeof(type));
+    memcpy(&x, blobs->blob[0] + COOP_BLOB_OID_AT, sizeof(x));
+    memcpy(&proto_oid, blobs->blob[0] + COOP_BLOB_PROTO_AT, sizeof(proto_oid));
+    if (type != OBJ_TYPE_NPC || !objid_is_equal(x, *oid) || obj_pool_perm_lookup(proto_oid) == OBJ_HANDLE_NULL
+        || !coop_lite_obj_blob_bounded(blobs->blob[0], (int)blobs->size[0])) {
+        tig_debug_printf("CoopLite: M8 follower: NPC blob refused\n");
+        return false;
+    }
+    for (i = 1; i < blobs->n; i++) {
+        if (!coop_lite_item_blob_ok(blobs->blob[i], (int)blobs->size[i])) {
+            tig_debug_printf("CoopLite: M8 follower: item blob %d refused\n", i);
+            return false;
+        }
+    }
+    return true;
+}
+
 bool coop_lite_host_follower_commit(int64_t leader, const CoopSubinstFolRec* rec, const CoopSubinstQty* qty, int qty_n,
     bool spawn)
 {
@@ -24562,30 +24611,30 @@ bool coop_lite_host_follower_commit(int64_t leader, const CoopSubinstFolRec* rec
     int64_t npc;
     ObjectID x;
     int i;
+    CoopBundleBlobs blobs;
+    bool have_blobs = false;
 
     if (leader == OBJ_HANDLE_NULL || rec == NULL || !tig_net_is_host()) {
         return false;
     }
     memcpy(&oid, rec->oid, sizeof(oid));
     npc = obj_pool_perm_lookup(oid);
-    if (npc == OBJ_HANDLE_NULL) {
-        CoopBundleBlobs blobs;
+    memset(&blobs, 0, sizeof(blobs));
+    if (rec->bundle != NULL && rec->bundle_len > 0) {
         int count = 0;
-        int type;
+
+        /* t417u: every blob is checked before anything is read. */
+        have_blobs = coop_char_bundle_parse(rec->bundle, rec->bundle_len, coop_lite_bundle_collect, &blobs, &count,
+                         NULL, NULL)
+            && blobs.n >= 1 && blobs.n == count && coop_lite_follower_blobs_ok(&blobs, &oid);
+        if (!have_blobs) {
+            tig_debug_printf("CoopLite: M8 follower: bundle refused\n");
+        }
+    }
+    if (npc == OBJ_HANDLE_NULL) {
         int64_t at;
 
-        if (!spawn || rec->bundle == NULL || rec->bundle_len == 0) {
-            return false;
-        }
-        memset(&blobs, 0, sizeof(blobs));
-        if (!coop_char_bundle_parse(rec->bundle, rec->bundle_len, coop_lite_bundle_collect, &blobs, &count, NULL, NULL)
-            || blobs.n < 1 || blobs.n != count) {
-            tig_debug_printf("CoopLite: M8 follower spawn: bundle refused\n");
-            return false;
-        }
-        memcpy(&type, blobs.blob[0] + COOP_BLOB_TYPE_AT, sizeof(type));
-        if (type != OBJ_TYPE_NPC) {
-            tig_debug_printf("CoopLite: M8 follower spawn: blob is not an NPC\n");
+        if (!spawn || !have_blobs) {
             return false;
         }
         tig_net_local_suspend_begin();
@@ -24602,8 +24651,6 @@ bool coop_lite_host_follower_commit(int64_t leader, const CoopSubinstFolRec* rec
         multiplayer_unlock();
         for (i = 1; i < blobs.n; i++) {
             int64_t item = OBJ_HANDLE_NULL;
-            int loc;
-            int free_loc = -1;
 
             memcpy(&x, blobs.blob[i] + COOP_BLOB_OID_AT, sizeof(x));
             if (x.type == OID_TYPE_NULL || obj_pool_perm_lookup(x) != OBJ_HANDLE_NULL) {
@@ -24614,62 +24661,61 @@ bool coop_lite_host_follower_commit(int64_t leader, const CoopSubinstFolRec* rec
             }
             obj_load_postprocess(item);
             obj_field_int32_set(item, OBJ_F_FLAGS, obj_field_int32_get(item, OBJ_F_FLAGS) | OF_DYNAMIC);
-            loc = obj_field_int32_get(item, OBJ_F_ITEM_INV_LOCATION);
-            if (item_check_insert(item, npc, &free_loc) != ITEM_CANNOT_OK && free_loc != -1) {
-                loc = free_loc;
-            }
-            item_insert(item, npc, loc);
+            /* t417u: was `!= ITEM_CANNOT_OK && free_loc != -1` (inverted). */
+            coop_lite_item_place(item, npc, obj_field_int32_get(item, OBJ_F_ITEM_INV_LOCATION));
         }
         coop_lite_inv_list_repair(npc);
         critter_follow(npc, leader, true);
         tig_net_local_suspend_end();
         tig_debug_printf("CoopLite: M9 follower spawned beside the returned PC\n");
+    } else if (have_blobs) {
+        int added = 0;
+        int removed = 0;
+
+        /* t417u: a parked follower's pack to what it carries inside. */
+        tig_net_local_suspend_begin();
+        coop_lite_pack_reconcile(npc, &blobs, &added, &removed);
+        tig_net_local_suspend_end();
+        if (added > 0 || removed > 0) {
+            tig_debug_printf("CoopLite: M8 follower: %d item(s) in, %d out\n", added, removed);
+        }
     }
     if (npc == OBJ_HANDLE_NULL) {
         return false;
     }
     /* Base stats / skills / tech from the follower's own blob (nulled OID). */
-    if (rec->bundle != NULL && rec->bundle_len > 0) {
-        CoopBundleBlobs blobs;
-        int count = 0;
+    if (have_blobs) {
+        uint8_t* tmp;
+        int64_t src = OBJ_HANDLE_NULL;
+        int blob_size = (int)blobs.size[0];
 
-        memset(&blobs, 0, sizeof(blobs));
-        if (coop_char_bundle_parse(rec->bundle, rec->bundle_len, coop_lite_bundle_collect, &blobs, &count, NULL, NULL)
-            && blobs.n >= 1 && blobs.n == count && blobs.blob[0] != NULL) {
-            uint8_t* tmp;
-            int64_t src = OBJ_HANDLE_NULL;
-            int blob_size = (int)blobs.size[0];
-
-            if (blob_size > COOP_BLOB_OID_AT + 24) {
-                tmp = (uint8_t*)MALLOC((size_t)blob_size);
-                if (tmp != NULL) {
-                    memcpy(tmp, blobs.blob[0], (size_t)blob_size);
-                    memset(tmp + COOP_BLOB_OID_AT, 0, 24);
-                    if (obj_read_mem(tmp, &src) && src != OBJ_HANDLE_NULL) {
-                        int si;
-                        tig_net_local_suspend_begin();
-                        for (si = 0; si < STAT_COUNT; si++) {
-                            obj_arrayfield_int32_set(npc, OBJ_F_CRITTER_STAT_BASE_IDX, si,
-                                obj_arrayfield_int32_get(src, OBJ_F_CRITTER_STAT_BASE_IDX, si));
-                        }
-                        for (si = 0; si < BASIC_SKILL_COUNT; si++) {
-                            obj_arrayfield_int32_set(npc, OBJ_F_CRITTER_BASIC_SKILL_IDX, si,
-                                obj_arrayfield_int32_get(src, OBJ_F_CRITTER_BASIC_SKILL_IDX, si));
-                        }
-                        for (si = 0; si < TECH_SKILL_COUNT; si++) {
-                            obj_arrayfield_int32_set(npc, OBJ_F_CRITTER_TECH_SKILL_IDX, si,
-                                obj_arrayfield_int32_get(src, OBJ_F_CRITTER_TECH_SKILL_IDX, si));
-                        }
-                        for (si = 0; si < 25; si++) {
-                            obj_arrayfield_uint32_set(npc, OBJ_F_CRITTER_SPELL_TECH_IDX, si,
-                                obj_arrayfield_uint32_get(src, OBJ_F_CRITTER_SPELL_TECH_IDX, si));
-                        }
-                        tig_net_local_suspend_end();
-                        obj_deallocate(src);
-                    }
-                    FREE(tmp);
+        tmp = (uint8_t*)MALLOC((size_t)blob_size);
+        if (tmp != NULL) {
+            memcpy(tmp, blobs.blob[0], (size_t)blob_size);
+            memset(tmp + COOP_BLOB_OID_AT, 0, 24);
+            if (obj_read_mem(tmp, &src) && src != OBJ_HANDLE_NULL) {
+                int si;
+                tig_net_local_suspend_begin();
+                for (si = 0; si < STAT_COUNT; si++) {
+                    obj_arrayfield_int32_set(npc, OBJ_F_CRITTER_STAT_BASE_IDX, si,
+                        obj_arrayfield_int32_get(src, OBJ_F_CRITTER_STAT_BASE_IDX, si));
                 }
+                for (si = 0; si < BASIC_SKILL_COUNT; si++) {
+                    obj_arrayfield_int32_set(npc, OBJ_F_CRITTER_BASIC_SKILL_IDX, si,
+                        obj_arrayfield_int32_get(src, OBJ_F_CRITTER_BASIC_SKILL_IDX, si));
+                }
+                for (si = 0; si < TECH_SKILL_COUNT; si++) {
+                    obj_arrayfield_int32_set(npc, OBJ_F_CRITTER_TECH_SKILL_IDX, si,
+                        obj_arrayfield_int32_get(src, OBJ_F_CRITTER_TECH_SKILL_IDX, si));
+                }
+                for (si = 0; si < 25; si++) {
+                    obj_arrayfield_uint32_set(npc, OBJ_F_CRITTER_SPELL_TECH_IDX, si,
+                        obj_arrayfield_uint32_get(src, OBJ_F_CRITTER_SPELL_TECH_IDX, si));
+                }
+                tig_net_local_suspend_end();
+                obj_deallocate(src);
             }
+            FREE(tmp);
         }
     }
     if ((rec->flags & COOP_SUBINST_FOL_DEAD) != 0) {
@@ -24718,24 +24764,7 @@ bool coop_lite_host_follower_commit(int64_t leader, const CoopSubinstFolRec* rec
             item_remove(moved[k]);
         }
         for (k = 0; k < moved_n; k++) {
-            int loc = moved_loc[k];
-            int free_loc = -1;
-            int slots[960];
-
-            if (item_check_insert(moved[k], npc, &free_loc) != ITEM_CANNOT_OK) {
-                free_loc = -1;
-            }
-            if (IS_WEAR_INV_LOC(loc)) {
-                if (item_wield_get(npc, loc) != OBJ_HANDLE_NULL && free_loc != -1) {
-                    loc = free_loc;
-                }
-            } else {
-                item_inventory_slots_get(npc, slots);
-                if (!item_inventory_slots_has_room_for(moved[k], npc, loc, slots) && free_loc != -1) {
-                    loc = free_loc;
-                }
-            }
-            item_insert(moved[k], npc, loc);
+            coop_lite_item_place(moved[k], npc, moved_loc[k]);
         }
         if (moved_n > 0) {
             coop_lite_inv_list_repair(npc);
