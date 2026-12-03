@@ -1,5 +1,5 @@
 /*
- * PT58: Arcanum Coop Lite launcher (Win32, no runtime deps).
+ * PT58: Arcanum COOP launcher (Win32, no runtime deps).
  *
  * Picks name / Host or Join / transport (Direct+UPnP or Steam) / address,
  * then starts arcanum-ce.exe with the usual command line

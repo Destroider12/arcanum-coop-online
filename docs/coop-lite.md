@@ -1,4 +1,4 @@
-# Arcanum Coop Lite — investigation & design notes
+# Arcanum COOP — investigation & design notes
 
 Branch: `coop-lite-worldmap`
 Date: 2026-10-19
@@ -14,7 +14,7 @@ Runtime testing is currently impossible: game data is not on this box. A clean
 **Steam** install archive is expected soon; ReForged will be installed from that
 (see §4.0 Steam vs GOG).
 
-**Trust model (explicit, PT24).** Coop Lite is a mod for a group of friends
+**Trust model (explicit, PT24).** Arcanum COOP is a mod for a group of friends
 playing together, not a public server. The host trusts its clients' *intent*
 the way a tabletop group trusts its players: checks exist to keep honest
 desyncs, stale packets, mismatched builds and crashes from corrupting the
@@ -22,7 +22,7 @@ host's world (bounds, ownership, protocol, handshake, plausibility), not to
 stop a determined cheater with a patched client. Anti-cheat work beyond
 that (full object/script sanitising of an uploaded character, per-slot rate
 limiting, authenticated sessions) is deliberately out of scope; do not
-expose a Coop Lite host to strangers on the Internet.
+expose an Arcanum COOP host to strangers on the Internet.
 
 **Wire (protocol 24, PT26; HELLO since 22).** The client's first packet on the reliable app
 channel is HELLO (name + protocol); ENet orders it before CHAR_OFFER etc. on
@@ -37,7 +37,7 @@ are matched as whole argv tokens. Logging: `-log <file>` or `ARCANUM_LOG_FILE`.
 
 ## 1. What network / multiplayer code exists in arcanum-ce
 
-### 1.1 Transport: ENet (Coop Lite)
+### 1.1 Transport: ENet (Arcanum COOP)
 
 `src/net_compat.h` now includes `src/net/tig_net.h`. Implementation:
 `src/net/tig_net.c` on vendored **ENet 1.3.18** (MIT) under `third_party/enet/`.
@@ -661,7 +661,7 @@ Staging trees (game data **never** committed):
 
 - Zip `Arcanum-ReForged-V1.0.0` applied via §4.3 file-copy into `Arcanum-ReForged/`.
 - Payload present: `arcanum-ce.exe`, `HighRes/config.ini`, `shaders/*.dxil`, legal notices.
-- **Linux playable binary** for Coop Lite is this fork’s Linux build (`arcanum-ce-linux`), not Wine ReForged PE.
+- **Linux playable binary** for Arcanum COOP is this fork’s Linux build (`arcanum-ce-linux`), not Wine ReForged PE.
 - Full ReForged modern UI (ModernWorldMap, DXIL, etc.) needs Wine or a future native ReForged port.
 
 ### 15.3 ReForged source merge-check

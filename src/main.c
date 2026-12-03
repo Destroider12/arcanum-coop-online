@@ -175,7 +175,7 @@ int main(int argc, char** argv)
 #define COOP_BUILD_SHA "unknown"
 #endif
     /* PT28: which build is this (first log line, window title). */
-    tig_debug_printf("Arcanum CE Coop Lite build %s\n", COOP_BUILD_SHA);
+    tig_debug_printf("Arcanum COOP build %s\n", COOP_BUILD_SHA);
     { /* PT70: where we run (the Arcanum data must be in this folder) */
         char* cwd = SDL_GetCurrentDirectory();
 
