@@ -3,6 +3,7 @@
 #include "game/anim.h"
 #include "game/background.h"
 #include "game/coop_lite.h"
+#include "game/coop_middle.h"
 #include "game/critter.h"
 #include "game/description.h"
 #include "game/descriptions.h"
@@ -1466,6 +1467,11 @@ void item_use_on_obj(int64_t source_obj, int64_t item_obj, int64_t target_obj)
 
     if (!object_script_execute(source_obj, item_obj, target_obj, SAP_USE, 0)) {
         combat_consume_action_points(source_obj, 4);
+        /* pt426u: the vanilla client script gate returns false for almost
+           every SAP_USE, so a book/note never reached written_ui. */
+        if (item_type == OBJ_TYPE_WRITTEN && coop_middle_client_written_open_local(false)) {
+            ui_written_start_obj(item_obj, source_obj);
+        }
         return;
     }
 

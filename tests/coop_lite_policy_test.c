@@ -245,8 +245,10 @@ static int run_client(void)
         return 1;
     }
     g_coop_lite_test_merchant = 1;
-    if (coop_lite_can_talk(99, 1) != COOP_TALK_ALLOW) {
-        fprintf(stderr, "client: merchant should ALLOW\n");
+    /* Middle default (not lite=1): merchants go through party talk like
+       other NPCs. Lite still ALLOW via coop_lite_classify_client_talk. */
+    if (coop_lite_can_talk(99, 1) != COOP_TALK_BARK) {
+        fprintf(stderr, "client: merchant should BARK (Middle party talk)\n");
         return 1;
     }
     g_coop_lite_test_merchant = 0;

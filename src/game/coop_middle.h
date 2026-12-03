@@ -546,6 +546,15 @@ const CoopRules* coop_middle_rules(void);
 bool coop_middle_rule_on(uint32_t flag);
 /* Coop Lite mode (rule lite=1): the gates that are not a rule bit read this. */
 bool coop_middle_lite_mode(void);
+/* pt426u: Lite keeps the reduced merchant dialog; Middle sends every talk
+   (merchants and other players' followers included) to the host. */
+int coop_middle_classify_client_talk(bool is_merchant, bool follows_other, bool lite);
+/* true: the client UI blanks story / quest options ("Only the party leader..."). Lite only. */
+bool coop_middle_dialog_filter_options(bool lite);
+/* Party-talk refuse lines (reason from coop_lite_party_talk_check / 5 = NPC missing). */
+void coop_middle_talk_refuse_text(int reason, bool lite, bool ru, char* buf, size_t sz);
+/* Client: SAP_USE was refused by the vanilla script gate; still open the book UI. */
+bool coop_middle_client_written_open_local(bool script_ok);
 void coop_middle_session_reset(void);
 void coop_middle_tick(unsigned int now_ms);
 void coop_middle_host_slot_synced(int slot); /* after SESSION_SYNC (join, rejoin) */

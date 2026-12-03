@@ -912,11 +912,12 @@ CoopTalkPolicy coop_lite_can_talk(int64_t npc_obj, int64_t pc_obj)
         tig_debug_printf("CoopLite: talk refused — NPC is dead\n");
         return COOP_TALK_BLOCK;
     }
-    return coop_lite_classify_client_talk(coop_lite_npc_is_merchant(npc_obj),
-        coop_lite_npc_follows_other_player(npc_obj, pc_obj));
+    return (CoopTalkPolicy)coop_middle_classify_client_talk(coop_lite_npc_is_merchant(npc_obj),
+        coop_lite_npc_follows_other_player(npc_obj, pc_obj), coop_middle_lite_mode());
 #else
     (void)pc_obj;
-    return coop_lite_classify_client_talk(coop_lite_npc_is_merchant(npc_obj), false);
+    return (CoopTalkPolicy)coop_middle_classify_client_talk(coop_lite_npc_is_merchant(npc_obj), false,
+        coop_middle_lite_mode());
 #endif
 }
 
@@ -6793,6 +6794,9 @@ bool coop_lite_client_rest_refused(void)
     if (!tig_net_is_active() || tig_net_is_host()) {
         return false;
     }
+    if (!coop_middle_lite_mode()) {
+        return false; /* pt426u: Middle uses rest vote / unified sleep */
+    }
     coop_lite_show_notice("Отдыхать или ждать может только лидер группы. / Only the party leader can rest or wait.", TF_TYPE_RED);
     tig_debug_printf("CoopLite: rest/wait refused on the client (the host owns game time)\n");
     return true;
@@ -7597,7 +7601,11 @@ void coop_lite_handle_party_state(PacketCoopPartyState* pkt)
         }
     }
 #endif
-    coop_lite_party_notice_text(pkt->kind, pkt->countdown_ms, false, str, sizeof(str));
+    if (pkt->kind == COOP_PARTY_TALK_REFUSED) {
+        coop_middle_talk_refuse_text(pkt->reserved, coop_middle_lite_mode(), coop_lite_lang_ru(), str, sizeof(str));
+    } else {
+        coop_lite_party_notice_text(pkt->kind, pkt->countdown_ms, false, str, sizeof(str));
+    }
     if (str[0] != '\0') {
         coop_lite_show_notice(str, coop_lite_party_notice_is_good(pkt->kind) ? TF_TYPE_GREEN : TF_TYPE_RED);
     }
@@ -9762,6 +9770,12 @@ static void coop_lite_fill_item_state(PacketCoopInvenEntry* e, int64_t item)
     e->spell_mana_store = obj_field_int32_get(item, OBJ_F_ITEM_SPELL_MANA_STORE);
     e->state_flags = coop_lite_inven_state_flags(false,
         tig_art_item_id_destroyed_get(obj_field_int32_get(item, OBJ_F_CURRENT_AID)) != 0);
+    if (obj_field_int32_get(item, OBJ_F_TYPE) == OBJ_TYPE_WRITTEN) {
+        e->state_flags |= COOP_INVEN_E_WRITTEN;
+        e->keyring_hash = coop_lite_inven_written_pack(
+            obj_field_int32_get(item, OBJ_F_WRITTEN_SUBTYPE),
+            obj_field_int32_get(item, OBJ_F_WRITTEN_TEXT_START_LINE));
+    }
 }
 
 /* PT18 (Argon #3 pt 4c): what the host last told slot N about its own PC.
@@ -11013,11 +11027,13 @@ void coop_lite_dialog_sessions_close_all(bool end_entries)
 
 static void coop_lite_host_slot_notice(int slot, int kind);
 
+static void coop_lite_host_slot_notice_info(int slot, int kind, int info);
+
 static void coop_lite_party_refuse(int slot, int64_t pc, int reason)
 {
     tig_debug_printf("CoopLite: party dialog: slot %d refused (%d)\n", slot, reason);
     if (pc != OBJ_HANDLE_NULL) {
-        coop_lite_host_slot_notice(slot, COOP_PARTY_TALK_REFUSED);
+        coop_lite_host_slot_notice_info(slot, COOP_PARTY_TALK_REFUSED, reason);
     }
 }
 
@@ -12200,13 +12216,17 @@ void coop_lite_handle_barter(PacketCoopBarter* pkt)
 
 #ifndef COOP_LITE_TEST_STUBS
 /* PT18: a notice for one slot (0 = the host itself). */
-static void coop_lite_host_slot_notice(int slot, int kind)
+static void coop_lite_host_slot_notice_info(int slot, int kind, int info)
 {
     PacketCoopPartyState pkt;
     char str[512];
 
     if (slot == 0) {
-        coop_lite_party_notice_text(kind, 0, true, str, sizeof(str));
+        if (kind == COOP_PARTY_TALK_REFUSED) {
+            coop_middle_talk_refuse_text(info, coop_middle_lite_mode(), coop_lite_lang_ru(), str, sizeof(str));
+        } else {
+            coop_lite_party_notice_text(kind, 0, true, str, sizeof(str));
+        }
         if (str[0] != '\0') {
             coop_lite_show_notice(str, coop_lite_party_notice_is_good(kind) ? TF_TYPE_GREEN : TF_TYPE_RED);
         }
@@ -12216,7 +12236,13 @@ static void coop_lite_host_slot_notice(int slot, int kind)
     pkt.type = PACKET_COOP_PARTY_STATE;
     pkt.kind = kind;
     pkt.slot = slot;
+    pkt.reserved = info;
     tig_net_send_app(&pkt, sizeof(pkt), slot);
+}
+
+static void coop_lite_host_slot_notice(int slot, int kind)
+{
+    coop_lite_host_slot_notice_info(slot, kind, 0);
 }
 
 /*
@@ -14452,10 +14478,27 @@ static void coop_lite_client_apply_inven_batch(void)
                         refreshed++;
                     }
                 }
-                /* Keys added to (or taken off) a ring: fetch the host's ring. */
-                if (coop_lite_item_keyring_hash(item) != e->keyring_hash && num_rings < 16
+                /* Keys added to (or taken off) a ring: fetch the host's ring.
+                   pt426u: written items reuse keyring_hash for text ids. */
+                if ((e->state_flags & COOP_INVEN_E_WRITTEN) == 0
+                    && coop_lite_item_keyring_hash(item) != e->keyring_hash && num_rings < 16
                     && !coop_lite_handle_list_contains(rings, num_rings, item)) { /* PT53c: listed by two owners */
                     rings[num_rings++] = item;
+                }
+            }
+            if (obj_field_int32_get(item, OBJ_F_TYPE) == OBJ_TYPE_WRITTEN) {
+                int wr_sub = 0;
+                int wr_start = 0;
+
+                if (coop_lite_inven_written_unpack(e->state_flags, e->keyring_hash, &wr_sub, &wr_start)) {
+                    if (obj_field_int32_get(item, OBJ_F_WRITTEN_SUBTYPE) != wr_sub) {
+                        obj_field_int32_set(item, OBJ_F_WRITTEN_SUBTYPE, wr_sub);
+                        refreshed++;
+                    }
+                    if (obj_field_int32_get(item, OBJ_F_WRITTEN_TEXT_START_LINE) != wr_start) {
+                        obj_field_int32_set(item, OBJ_F_WRITTEN_TEXT_START_LINE, wr_start);
+                        refreshed++;
+                    }
                 }
             }
         }
@@ -17701,6 +17744,38 @@ unsigned int coop_lite_inven_state_flags(bool stackable, bool broken)
         return COOP_INVEN_E_STACK;
     }
     return COOP_INVEN_E_STATE | (broken ? COOP_INVEN_E_BROKEN : 0u);
+}
+
+/* pt426u: subtype in the low 8 bits, start line in the next 24. */
+unsigned int coop_lite_inven_written_pack(int subtype, int start)
+{
+    if (subtype < 0) {
+        subtype = 0;
+    }
+    if (subtype > 255) {
+        subtype = 255;
+    }
+    if (start < 0) {
+        start = 0;
+    }
+    if (start > 0x00FFFFFF) {
+        start = 0x00FFFFFF;
+    }
+    return (unsigned int)subtype | ((unsigned int)start << 8);
+}
+
+bool coop_lite_inven_written_unpack(unsigned int state_flags, unsigned int hash, int* subtype, int* start)
+{
+    if ((state_flags & COOP_INVEN_E_WRITTEN) == 0) {
+        return false;
+    }
+    if (subtype != NULL) {
+        *subtype = (int)(hash & 0xFFu);
+    }
+    if (start != NULL) {
+        *start = (int)(hash >> 8);
+    }
+    return true;
 }
 
 int coop_lite_inven_broken_fix(unsigned int state_flags, bool locally_broken)

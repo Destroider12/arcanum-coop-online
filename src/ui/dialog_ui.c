@@ -9,6 +9,7 @@
 #include "game/broadcast.h"
 #include "game/combat.h"
 #include "game/coop_lite.h"
+#include "game/coop_middle.h"
 #include "net/tig_net.h"
 #include "game/critter.h"
 #include "game/dialog.h"
@@ -415,6 +416,7 @@ bool dialog_ui_process_option(DialogUiEntry* entry, int option)
     is_pc = player_is_local_pc_obj(entry->state.pc_obj);
 
     if (coop_lite_is_client_role()
+        && coop_middle_dialog_filter_options(coop_middle_lite_mode())
         && option >= 0 && option < entry->state.num_options
         && !coop_lite_dialog_option_allowed(entry->state.actions[option],
             entry->state.field_17F0[option])) {
@@ -599,7 +601,8 @@ void dialog_ui_display(DialogUiEntry* entry)
          */
         /* Not tig_net_is_active(): the client's talk runs under local
            suspension, where net reads inactive (Playtest 7: no filter). */
-        filter = coop_lite_is_client_role();
+        filter = coop_lite_is_client_role()
+            && coop_middle_dialog_filter_options(coop_middle_lite_mode());
         if (filter) {
             out = 0;
             for (index = 0; index < entry->state.num_options; index++) {

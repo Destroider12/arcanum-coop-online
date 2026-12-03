@@ -2927,8 +2927,58 @@ static void test_pt425u_map_reload_world_req(void)
     }
 }
 
+/* pt426u: Middle no longer blanks story options or uses the Lite "need
+   the party leader" talk / bark policy; written UI still opens if the
+   vanilla client script gate returns false. */
+static void test_pt426u_talk_and_written(void)
+{
+    char buf[128];
+
+    CHECK(coop_middle_classify_client_talk(true, false, true) == (int)COOP_TALK_ALLOW);
+    CHECK(coop_middle_classify_client_talk(false, false, true) == (int)COOP_TALK_BARK);
+    CHECK(coop_middle_classify_client_talk(false, true, true) == (int)COOP_TALK_BARK_FOLLOWER);
+    CHECK(coop_middle_classify_client_talk(true, false, false) == (int)COOP_TALK_BARK);
+    CHECK(coop_middle_classify_client_talk(false, false, false) == (int)COOP_TALK_BARK);
+    CHECK(coop_middle_classify_client_talk(false, true, false) == (int)COOP_TALK_BARK);
+    CHECK(coop_middle_dialog_filter_options(true));
+    CHECK(!coop_middle_dialog_filter_options(false));
+
+    coop_middle_talk_refuse_text(3, true, false, buf, sizeof(buf));
+    CHECK(strstr(buf, "party leader must be close") != NULL);
+    coop_middle_talk_refuse_text(2, false, false, buf, sizeof(buf));
+    CHECK(strstr(buf, "Move closer") != NULL);
+    CHECK(strstr(buf, "party leader") == NULL);
+    coop_middle_talk_refuse_text(5, false, false, buf, sizeof(buf));
+    CHECK(strstr(buf, "not available") != NULL);
+    coop_middle_talk_refuse_text(4, false, true, buf, sizeof(buf));
+    CHECK(strstr(buf, "бою") != NULL || strstr(buf, "заняты") != NULL);
+
+    CHECK(!coop_middle_client_written_open_local(true));
+    tig_net_test_force_role(true, true, false);
+    CHECK(coop_middle_client_written_open_local(false));
+    tig_net_test_force_role(true, true, true);
+    CHECK(!coop_middle_client_written_open_local(false));
+    tig_net_test_force_role(false, false, false);
+    CHECK(!coop_middle_client_written_open_local(false));
+
+    {
+        unsigned int h = coop_lite_inven_written_pack(2, 1400);
+        int sub = -1, start = -1;
+
+        CHECK(coop_lite_inven_written_unpack(COOP_INVEN_E_WRITTEN, h, &sub, &start));
+        CHECK(sub == 2 && start == 1400);
+        CHECK(!coop_lite_inven_written_unpack(COOP_INVEN_E_STATE, h, &sub, &start));
+        CHECK(coop_lite_inven_written_pack(-3, -1) == 0);
+        CHECK(coop_lite_inven_written_pack(300, 0) == 255u);
+    }
+
+    CHECK(coop_subinst_filter_pass(PACKET_COOP_OBJ_BLOB, -1));
+    CHECK(!coop_subinst_filter_pass(PACKET_COOP_INVEN_SYNC, -1));
+}
+
 int main(void)
 {
+    test_pt426u_talk_and_written();
     test_pt425u_map_reload_world_req();
     test_t417u_help();
     test_t417u_arrays();
@@ -2985,6 +3035,6 @@ int main(void)
            "M4 rules / quest items / town map fog / dialog routing / followers, "
            "M5 rules / interest / world map travel / unified sleep, "
            "M6 CMAP1 archive / payload / chunks / leases / client states / packets 171-173 / M badge, "
-           "M7 edge arrows / collapse / autosave / asave / SLEEP_APPLY / reset, Lite mode, auto-levelling, protocol 61 / M8, solo hops, follower lists, pt425u map-reload world req)\n");
+           "M7 edge arrows / collapse / autosave / asave / SLEEP_APPLY / reset, Lite mode, auto-levelling, protocol 61 / M8, solo hops, follower lists, pt425u map-reload world req, pt426u talk / written)\n");
     return 0;
 }

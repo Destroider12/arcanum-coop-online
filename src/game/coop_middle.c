@@ -1960,6 +1960,64 @@ CoopWorldReqKind coop_middle_world_req_kind(int stored_key, int req_key, bool sa
     return COOP_WORLD_REQ_RADIUS;
 }
 
+int coop_middle_classify_client_talk(bool is_merchant, bool follows_other, bool lite)
+{
+    if (follows_other) {
+        /* Lite: a short bark. Middle: the host runs the dialog (shared followers). */
+        return lite ? (int)COOP_TALK_BARK_FOLLOWER : (int)COOP_TALK_BARK;
+    }
+    if (lite && is_merchant) {
+        return (int)COOP_TALK_ALLOW; /* reduced local merchant dialog */
+    }
+    return (int)COOP_TALK_BARK; /* client asks the host (party talk) */
+}
+
+bool coop_middle_dialog_filter_options(bool lite)
+{
+    return lite;
+}
+
+void coop_middle_talk_refuse_text(int reason, bool lite, bool ru, char* buf, size_t sz)
+{
+    const char* en;
+    const char* rus;
+
+    if (buf == NULL || sz == 0) {
+        return;
+    }
+    if (lite && (reason == 3 || reason == 4)) {
+        rus = "Для разговора лидер группы должен быть рядом и свободен.";
+        en = "The party leader must be close by (and free) to talk.";
+    } else if (reason == 2) {
+        rus = "Подойдите ближе, чтобы поговорить.";
+        en = "Move closer to talk.";
+    } else if (reason == 4) {
+        rus = "Сейчас нельзя говорить: вы заняты или в бою.";
+        en = "Can't talk now: you are busy or in combat.";
+    } else if (reason == 5) {
+        rus = "Этот персонаж пока недоступен (подождите или подойдите ближе).";
+        en = "That person is not available yet (wait a moment or move closer).";
+    } else if (reason == 3) {
+        rus = "Для разговора лидер группы должен быть рядом.";
+        en = "The party leader must be close by to talk.";
+    } else {
+        rus = "Сейчас нельзя начать разговор.";
+        en = "Can't start a conversation right now.";
+    }
+    snprintf(buf, sz, "%s", ru ? rus : en);
+}
+
+bool coop_middle_client_written_open_local(bool script_ok)
+{
+    if (script_ok) {
+        return false; /* the engine opens the UI itself */
+    }
+    /* Vanilla script_execute returns false on a client for every script
+       except 997/999, so item_use_on_obj never reached the written UI.
+       Notes and books only open a UI: open it here. */
+    return tig_net_is_coop_enabled() && !tig_net_is_host();
+}
+
 /* Client: when the host last listed an NPC near us. */
 typedef struct CoopNpcTrack {
     int64_t obj;
@@ -2867,7 +2925,8 @@ bool coop_middle_client_rest_ask(int mode)
     int64_t pc = player_get_local_pc_obj();
     bool ru = coop_lite_lang_ru();
 
-    if (!tig_net_is_active() || tig_net_is_host() || !coop_middle_rule_on(COOP_RULE_REST_VOTE)) {
+    /* tig_net_is_active() is false under local suspend; slot 0 is the host. */
+    if (!tig_net_is_coop_enabled() || sub_529520() == 0 || !coop_middle_rule_on(COOP_RULE_REST_VOTE)) {
         return false; /* Lite: "Only the party leader can rest or wait." */
     }
     if (pc == OBJ_HANDLE_NULL || critter_is_dead(pc) || combat_critter_is_combat_mode_active(pc)) {

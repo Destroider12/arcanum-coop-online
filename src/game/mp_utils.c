@@ -332,7 +332,10 @@ void sub_4EE5E0(Packet100* pkt)
         ui_toggle_primary_button(pkt->d.a.field_8, pkt->d.a.field_C);
         break;
     case 3:
-        ui_toggle_primary_button(pkt->d.a.field_8, pkt->d.a.field_C);
+        /* pt426u: mp_ui_written_start_type sends subtype 3 with
+           written_type / start line. This was a copy of case 2
+           (toggle a primary button) and never opened the book. */
+        ui_written_start_type((WrittenType)pkt->d.a.field_8, pkt->d.a.field_C);
         break;
     case 4:
         ui_schematic_feedback(pkt->d.c.field_8,

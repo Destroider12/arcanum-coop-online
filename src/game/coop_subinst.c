@@ -880,6 +880,7 @@ bool coop_subinst_filter_pass(int type, int sub)
     case PACKET_COOP_SUBINST_CHUNK:
     case PACKET_COOP_CHAT:
     case PACKET_COOP_RULES:
+    case PACKET_COOP_OBJ_BLOB: /* pt426u: a pending inventory blob (written text, scripts) */
     case 2: /* player list */
     case 3: /* game time */
     case 68: /* lagging */
