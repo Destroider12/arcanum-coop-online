@@ -24196,6 +24196,9 @@ static void coop_lite_host_pc_commit_build(int64_t pc, const uint8_t* blob, int 
     int want[64];
     int have_n;
     int want_n;
+    int host_xp;
+    int client_xp;
+    int best_xp;
 
     if (pc == OBJ_HANDLE_NULL || blob == NULL || blob_size <= COOP_BLOB_OID_AT + 24) {
         return;
@@ -24221,6 +24224,11 @@ static void coop_lite_host_pc_commit_build(int64_t pc, const uint8_t* blob, int 
         FREE(tmp);
         return;
     }
+    /* t417u: XP earned on the host while the client was inside (host
+       share, plvl, dscale) is not rolled back by the client's copy. */
+    host_xp = stat_base_get(pc, STAT_EXPERIENCE_POINTS);
+    client_xp = stat_base_get(src, STAT_EXPERIENCE_POINTS);
+    best_xp = coop_middle_commit_xp(host_xp, client_xp);
     tig_net_local_suspend_begin();
     for (i = 0; i < STAT_COUNT; i++) {
         obj_arrayfield_int32_set(pc, OBJ_F_CRITTER_STAT_BASE_IDX, i,
@@ -24346,6 +24354,13 @@ static void coop_lite_host_pc_commit_build(int64_t pc, const uint8_t* blob, int 
     tig_net_local_suspend_end();
     obj_deallocate(src);
     FREE(tmp);
+    if (best_xp > client_xp) {
+        /* The client's build (level, spent and unspent points) stays; the
+           larger XP goes back and level_recalc (in stat_base_set) grants
+           any level it now holds, with its points, as on the host. */
+        stat_base_set(pc, STAT_EXPERIENCE_POINTS, best_xp);
+        tig_debug_printf("CoopLite: M8 reconcile: host XP %d kept (client %d)\n", host_xp, client_xp);
+    }
     coop_lite_host_pc_changed(pc, true);
     tig_debug_printf("CoopLite: M8 reconcile: PC build committed (level %d)\n", stat_level_get(pc, STAT_LEVEL));
 }
@@ -24379,6 +24394,12 @@ bool coop_lite_host_pc_reconcile(int64_t pc, const uint8_t* bundle, size_t bundl
         memcpy(&type, blobs.blob[0] + COOP_BLOB_TYPE_AT, sizeof(type));
         if (type != OBJ_TYPE_PC || !objid_is_equal(x, pc_oid)) {
             tig_debug_printf("CoopLite: M6 reconcile: bundle is not this PC\n");
+            return false;
+        }
+        /* t417u: commit_build reads blob[0] with obj_read_mem, which trusts
+           the inner lengths - bound it like every item blob. */
+        if (!coop_lite_obj_blob_bounded(blobs.blob[0], (int)blobs.size[0])) {
+            tig_debug_printf("CoopLite: M6 reconcile: PC blob refused\n");
             return false;
         }
         for (i = 1; i < blobs.n; i++) {
