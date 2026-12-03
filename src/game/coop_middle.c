@@ -184,6 +184,11 @@ void coop_middle_feed_format(int kind, const char* who, const char* what, bool r
     case COOP_MID_CHAT_REGROUP:
         if (atoi(what) == 1) {
             snprintf(out, sz, ru ? "[Кооп] %s собрал отряд вокруг себя." : "[Co-op] %s gathered the party.", who);
+        } else if (atoi(what) == 2 && strchr(what, ' ') != NULL && strchr(what, ' ')[1] != '\0') {
+            /* t417u: "/tp <Name>" - what = "2 <target>"; an older build
+               reads 2 as the "to the host" line. */
+            snprintf(out, sz, ru ? "[Кооп] %s телепортировался к %s." : "[Co-op] %s teleported to %s.", who,
+                strchr(what, ' ') + 1);
         } else {
             snprintf(out, sz, ru ? "[Кооп] %s телепортировался к хосту." : "[Co-op] %s regrouped to the host.", who);
         }
@@ -3817,7 +3822,9 @@ static void coop_cmd_who(int to_slot)
         coop_mid_pc_name(s, pc, pname, sizeof(pname));
         map = map_current_map();
         if (coop_subinst_slot_inside(s) && coop_subinst_slot_entry(s, &entry_map, &entry_loc) && entry_map > 0) {
-            map = entry_map;
+            /* t417u: the map the player is on (its leased solo map), not
+               the one it entered from. */
+            map = coop_subinst_slot_map(s) > 0 ? coop_subinst_slot_map(s) : entry_map;
             st = "Solo";
         } else if (coop_owt_slot_is_active(s) || coop_convoy_leader[s] >= 0) {
             st = "Transit";
@@ -3840,7 +3847,7 @@ static void coop_cmd_who(int to_slot)
 
 static void coop_cmd_rules(int to_slot)
 {
-    char desc[512];
+    char desc[1024]; /* t417u: the RU describe ran past 512 */
     char line[COOP_CHAT_MAX_TEXT];
     const CoopRules* r = coop_middle_rules();
 
@@ -3943,7 +3950,9 @@ static void coop_cmd_whisper(int sender_slot, const char* want, const char* msg)
         return;
     }
     if (hit == sender_slot) {
-        coop_cmd_refuse(sender_slot, COOP_TP_REFUSE_SELF, 0);
+        /* t417u: REFUSE_SELF reads "the host uses /gather" - wrong here. */
+        coop_cmd_info(sender_slot, coop_lite_lang_ru() ? "[Кооп] Нельзя шептать самому себе."
+                                                       : "[Co-op] You cannot whisper to yourself.");
         return;
     }
     coop_mid_pc_name(sender_slot, sub_4A2B60(sender_slot), sname, sizeof(sname));
@@ -4076,9 +4085,21 @@ bool coop_middle_try_chat_command(int sender_slot, const char* text)
     }
     dest_loc = obj_field_int64_get(dest_pc, OBJ_F_LOCATION);
     coop_cmd_move(sender_slot, pc, dest_loc);
+    if (sender_slot == 0) {
+        coop_lite_mid_center_local(); /* t417u: the host's own camera follows */
+    }
     coop_middle_rate_admit(&coop_cmd_have[sender_slot], &coop_cmd_last_ms[sender_slot], coop_mid_now_ms, 0u);
     coop_mid_pc_name(sender_slot, pc, name, sizeof(name));
-    coop_mid_sys_line(COOP_MID_CHAT_REGROUP, sender_slot, name, "0", -1, -1);
+    if (dest_slot != 0) {
+        char what[96];
+        char tname[64];
+
+        coop_mid_pc_name(dest_slot, dest_pc, tname, sizeof(tname));
+        snprintf(what, sizeof(what), "2 %s", tname);
+        coop_mid_sys_line(COOP_MID_CHAT_REGROUP, sender_slot, name, what, -1, -1);
+    } else {
+        coop_mid_sys_line(COOP_MID_CHAT_REGROUP, sender_slot, name, "0", -1, -1);
+    }
     return true;
 }
 

@@ -765,6 +765,13 @@ static void test_m3_cmds(void)
     CHECK(strcmp(line, "[Co-op] Ann regrouped to the host.") == 0);
     coop_middle_feed_format(COOP_MID_CHAT_REGROUP, "Ann", "0", true, line, sizeof(line));
     CHECK(strcmp(line, "[Кооп] Ann телепортировался к хосту.") == 0);
+    /* t417u: /tp <Name> names the target */
+    coop_middle_feed_format(COOP_MID_CHAT_REGROUP, "Ann", "2 Bob", false, line, sizeof(line));
+    CHECK(strcmp(line, "[Co-op] Ann teleported to Bob.") == 0);
+    coop_middle_feed_format(COOP_MID_CHAT_REGROUP, "Ann", "2 Bob", true, line, sizeof(line));
+    CHECK(strstr(line, "Bob") != NULL && strstr(line, "\xE2\x80\x94") == NULL);
+    coop_middle_feed_format(COOP_MID_CHAT_REGROUP, "Ann", "2", false, line, sizeof(line));
+    CHECK(strcmp(line, "[Co-op] Ann regrouped to the host.") == 0);
     coop_middle_feed_format(COOP_MID_CHAT_REGROUP, "Host", "1", false, line, sizeof(line));
     CHECK(strstr(line, "gathered") != NULL);
     coop_middle_feed_format(COOP_MID_CHAT_CMD_REFUSE, "", "5 12", false, line, sizeof(line));
