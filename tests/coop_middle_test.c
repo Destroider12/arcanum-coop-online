@@ -2873,8 +2873,63 @@ static void test_t417u_help(void)
     }
 }
 
+/* pt425u: after SESSION_SYNC the client reloads a pristine map; the same
+   host map key + parked PC must not skip the full snapshot or rate-limit
+   the WORLD_REQ, or host followers never get a Packet70 (FOLLOWERS cannot
+   spawn missing OIDs; NPC_POS skips unchanged idle entries the slot has
+   already "seen"). */
+static void test_pt425u_map_reload_world_req(void)
+{
+    int slot;
+
+    coop_middle_host_slot_map_reload_reset();
+    CHECK(!coop_middle_host_slot_map_reload_pending(0));
+    CHECK(!coop_middle_host_slot_map_reload_pending(1));
+    CHECK(!coop_middle_host_take_slot_map_reload(1));
+    coop_middle_host_mark_slot_map_reload(0); /* host slot ignored */
+    coop_middle_host_mark_slot_map_reload(8);
+    coop_middle_host_mark_slot_map_reload(-1);
+    CHECK(!coop_middle_host_slot_map_reload_pending(0));
+    CHECK(!coop_middle_host_slot_map_reload_pending(8));
+    coop_middle_host_mark_slot_map_reload(1);
+    coop_middle_host_mark_slot_map_reload(3);
+    CHECK(coop_middle_host_slot_map_reload_pending(1));
+    CHECK(coop_middle_host_slot_map_reload_pending(3));
+    CHECK(!coop_middle_host_slot_map_reload_pending(2));
+    CHECK(coop_middle_host_take_slot_map_reload(1));
+    CHECK(!coop_middle_host_slot_map_reload_pending(1));
+    CHECK(!coop_middle_host_take_slot_map_reload(1)); /* once */
+    CHECK(coop_middle_host_slot_map_reload_pending(3));
+    coop_middle_host_slot_map_reload_clear(3);
+    CHECK(!coop_middle_host_slot_map_reload_pending(3));
+    coop_middle_host_mark_slot_map_reload(2);
+    coop_middle_host_slot_map_reload_reset();
+    CHECK(!coop_middle_host_slot_map_reload_pending(2));
+
+    /* Ordinary first request / new map key: full snapshot. */
+    CHECK(coop_middle_world_req_kind(-1, 10, true, false, false, false) == COOP_WORLD_REQ_FULL);
+    CHECK(coop_middle_world_req_kind(9, 10, true, false, false, false) == COOP_WORLD_REQ_FULL);
+    CHECK(coop_middle_world_req_kind(10, 10, false, false, false, false) == COOP_WORLD_REQ_FULL);
+    /* Same map, already snapshotted: radius, or busy / rate-limited. */
+    CHECK(coop_middle_world_req_kind(10, 10, true, false, false, false) == COOP_WORLD_REQ_RADIUS);
+    CHECK(coop_middle_world_req_kind(10, 10, true, false, false, true) == COOP_WORLD_REQ_BUSY);
+    CHECK(coop_middle_world_req_kind(10, 10, true, false, true, false) == COOP_WORLD_REQ_IGNORE);
+    CHECK(coop_middle_world_req_kind(10, 10, true, false, true, true) == COOP_WORLD_REQ_IGNORE);
+    /* Map reload on the same key: full, even if rate-limited or busy. */
+    CHECK(coop_middle_world_req_kind(10, 10, true, true, true, true) == COOP_WORLD_REQ_FULL);
+    CHECK(coop_middle_world_req_kind(10, 10, true, true, false, false) == COOP_WORLD_REQ_FULL);
+    /* Forgotten seen bits: a slot that left the "already seen" mask is forced. */
+    CHECK(coop_lite_npc_pos_force(0x06 & (unsigned int)~(1u << 1), 0x06, true));
+    CHECK(!coop_lite_npc_pos_force(0x06, 0x06, true));
+
+    for (slot = 1; slot < 8; slot++) {
+        CHECK(!coop_middle_host_slot_map_reload_pending(slot));
+    }
+}
+
 int main(void)
 {
+    test_pt425u_map_reload_world_req();
     test_t417u_help();
     test_t417u_arrays();
     test_npc_sync();
@@ -2930,6 +2985,6 @@ int main(void)
            "M4 rules / quest items / town map fog / dialog routing / followers, "
            "M5 rules / interest / world map travel / unified sleep, "
            "M6 CMAP1 archive / payload / chunks / leases / client states / packets 171-173 / M badge, "
-           "M7 edge arrows / collapse / autosave / asave / SLEEP_APPLY / reset, Lite mode, auto-levelling, protocol 61 / M8, solo hops, follower lists)\n");
+           "M7 edge arrows / collapse / autosave / asave / SLEEP_APPLY / reset, Lite mode, auto-levelling, protocol 61 / M8, solo hops, follower lists, pt425u map-reload world req)\n");
     return 0;
 }

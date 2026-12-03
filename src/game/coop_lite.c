@@ -6087,6 +6087,8 @@ static void coop_lite_host_send_followers(unsigned int now_ms)
         (int)coop_lite_batch_size(pkt.count, COOP_FOLLOWERS_MAX, sizeof(PacketCoopFollowerEntry)));
 }
 
+static void coop_lite_client_want_npc(const uint8_t* oid);
+
 void coop_lite_handle_followers(PacketCoopFollowers* pkt)
 {
     ObjectID now_list[COOP_FOLLOWERS_MAX];
@@ -6120,8 +6122,15 @@ void coop_lite_handle_followers(PacketCoopFollowers* pkt)
         }
         memcpy(&oid, pkt->entries[i].npc_oid, sizeof(oid));
         npc = obj_pool_perm_lookup(oid);
+        if (npc == OBJ_HANDLE_NULL) {
+            /* pt425u: table-only bind used to skip missing OIDs. After a
+               map reload the host's companions are not in the pristine
+               map; ask for Packet70 the same way an unknown NPC_POS does. */
+            coop_lite_client_want_npc(pkt->entries[i].npc_oid);
+            continue;
+        }
         leader = sub_4A2B60(pkt->entries[i].leader_slot);
-        if (npc == OBJ_HANDLE_NULL || leader == OBJ_HANDLE_NULL
+        if (leader == OBJ_HANDLE_NULL
             || obj_field_int32_get(npc, OBJ_F_TYPE) != OBJ_TYPE_NPC) {
             continue;
         }
@@ -16463,6 +16472,31 @@ static void coop_world_full_tick(unsigned int now_ms)
 
 #ifndef COOP_LITE_TEST_STUBS
 static void coop_lite_host_walls_to_slot(int slot); /* PT61 */
+
+/* pt425u: SESSION_SYNC reloads a pristine map on the client. Host-party
+   followers are dynamic and are not in that file. Forget this slot's
+   "already sent" NPC_POS / world-full / followers hash so NPC_POS is
+   forced and the next WORLD_REQ starts a full snapshot. */
+void coop_lite_host_world_slot_invalidate(int slot)
+{
+    int i;
+    unsigned int bit;
+
+    if (slot <= 0 || slot >= 8) {
+        return;
+    }
+    bit = 1u << (unsigned int)slot;
+    for (i = 0; i < COOP_NPC_CACHE; i++) {
+        coop_npc_cache[i].seen_by_slot &= (uint8_t)~bit;
+        coop_npc_cache[i].again_mask &= (uint8_t)~bit;
+    }
+    coop_world_full_active[slot] = false;
+    coop_world_full_need_walk[slot] = false;
+    coop_world_full_free(slot);
+    coop_world_full_key[slot] = -1;
+    coop_world_req_host_seen[slot] = false;
+    coop_followers_hash_valid = false;
+}
 #endif
 
 void coop_lite_handle_world_req(PacketCoopWorldReq* pkt)
@@ -16488,35 +16522,47 @@ void coop_lite_handle_world_req(PacketCoopWorldReq* pkt)
         tig_debug_printf("CoopLite: world req from slot %d for map %d (host %d) — ignored\n", slot, pkt->map, key);
         return;
     }
-    /* PT52d: a new map key / PC is never rate-limited (first full snapshot) */
-    if (coop_world_req_host_seen[slot]
-        && coop_world_full_key[slot] == key && coop_world_full_pc[slot] == pc
-        && !coop_lite_interval_elapsed(coop_world_req_host_ms[slot], coop_obj_now_ms, 3000u)) {
-        return;
-    }
-    coop_world_req_host_seen[slot] = true;
-    coop_world_req_host_ms[slot] = coop_obj_now_ms;
-    coop_lite_host_walls_to_slot(slot); /* PT61 */
+    /* PT52d: a new map key / PC is never rate-limited (first full snapshot).
+       pt425u: a SESSION_SYNC map reload on the same key is not either. */
+    {
+        bool reloaded;
+        bool rate_limited;
+        CoopWorldReqKind kind;
 
-    /* PT51: first request for this map (join, rejoin, map/area entry) gets
-       the whole-map snapshot, paged from the tick. No radius reply while a
-       full stream runs: its FIRST would reset the client's snapshot. */
-    if (coop_world_full_active[slot]) {
+        reloaded = coop_middle_host_take_slot_map_reload(slot);
+        if (reloaded) {
+            coop_lite_host_world_slot_invalidate(slot);
+        }
+        rate_limited = coop_world_req_host_seen[slot]
+            && coop_world_full_key[slot] == key && coop_world_full_pc[slot] == pc
+            && !coop_lite_interval_elapsed(coop_world_req_host_ms[slot], coop_obj_now_ms, 3000u);
+        kind = coop_middle_world_req_kind(coop_world_full_key[slot], key,
+            coop_world_full_pc[slot] == pc, reloaded, rate_limited, coop_world_full_active[slot]);
+        if (kind == COOP_WORLD_REQ_IGNORE) {
+            return;
+        }
+        coop_world_req_host_seen[slot] = true;
+        coop_world_req_host_ms[slot] = coop_obj_now_ms;
+        coop_lite_host_walls_to_slot(slot); /* PT61 */
+        if (kind == COOP_WORLD_REQ_BUSY) {
+            return;
+        }
+        if (kind == COOP_WORLD_REQ_FULL) {
+            coop_world_full_key[slot] = key;
+            coop_world_full_pc[slot] = pc;
+            coop_world_full_active[slot] = true;
+            coop_world_full_cursor[slot] = 0;
+            coop_world_full_ms[slot] = 0;
+            /* PT52k: the whole-map object walk runs from the tick, at most one
+               per tick, so 7 simultaneous joins do not stall one host frame. */
+            coop_world_full_need_walk[slot] = true;
+            tig_debug_printf("CoopLite: PT52k full-map snapshot queued → slot %d (map key %d)%s\n",
+                slot, key, reloaded ? " (map reload)" : "");
+            return;
+        }
+        (void)coop_world_host_emit(slot, key, pc, false, NULL, 0);
         return;
     }
-    if (coop_world_full_key[slot] != key || coop_world_full_pc[slot] != pc) {
-        coop_world_full_key[slot] = key;
-        coop_world_full_pc[slot] = pc;
-        coop_world_full_active[slot] = true;
-        coop_world_full_cursor[slot] = 0;
-        coop_world_full_ms[slot] = 0;
-        /* PT52k: the whole-map object walk runs from the tick, at most one
-           per tick, so 7 simultaneous joins do not stall one host frame. */
-        coop_world_full_need_walk[slot] = true;
-        tig_debug_printf("CoopLite: PT52k full-map snapshot queued → slot %d (map key %d)\n", slot, key);
-        return;
-    }
-    (void)coop_world_host_emit(slot, key, pc, false, NULL, 0);
 #else
     (void)pkt;
 #endif

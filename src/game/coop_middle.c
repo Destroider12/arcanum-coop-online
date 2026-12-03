@@ -1891,6 +1891,75 @@ bool coop_middle_npc_rescan_reset(unsigned int last_scan_ms, unsigned int now_ms
     return last_scan_ms != 0 && now_ms - last_scan_ms > COOP_NPC_RESCAN_GAP_MS;
 }
 
+/* pt425u: slots whose last SESSION_SYNC reloaded the host map. The client's
+   parked PC stays on that map during a solo instance, so the host map key
+   and NPC cache do not change; without this flag a WORLD_REQ would get a
+   radius reply and unchanged idle followers would skip NPC_POS (seen bits
+   still set) until a 5 s keyframe. FOLLOWERS only binds objects already
+   in the pool and cannot spawn them. */
+static unsigned int coop_mid_slot_map_reload;
+
+void coop_middle_host_mark_slot_map_reload(int slot)
+{
+    if (slot > 0 && slot < 8) {
+        coop_mid_slot_map_reload |= 1u << slot;
+    }
+}
+
+bool coop_middle_host_slot_map_reload_pending(int slot)
+{
+    return slot > 0 && slot < 8 && (coop_mid_slot_map_reload & (1u << slot)) != 0;
+}
+
+bool coop_middle_host_take_slot_map_reload(int slot)
+{
+    unsigned int bit;
+
+    if (slot <= 0 || slot >= 8) {
+        return false;
+    }
+    bit = 1u << slot;
+    if ((coop_mid_slot_map_reload & bit) == 0) {
+        return false;
+    }
+    coop_mid_slot_map_reload &= ~bit;
+    return true;
+}
+
+void coop_middle_host_slot_map_reload_clear(int slot)
+{
+    if (slot > 0 && slot < 8) {
+        coop_mid_slot_map_reload &= ~(1u << slot);
+    }
+}
+
+void coop_middle_host_slot_map_reload_reset(void)
+{
+    coop_mid_slot_map_reload = 0;
+}
+
+/* Host WORLD_REQ policy. After a map reload the same map key / parked PC
+   must still start a full snapshot, and must not be rate-limited. */
+CoopWorldReqKind coop_middle_world_req_kind(int stored_key, int req_key, bool same_pc,
+    bool slot_reloaded, bool rate_limited, bool full_active)
+{
+    bool same_map = stored_key == req_key && same_pc;
+
+    if (slot_reloaded) {
+        return COOP_WORLD_REQ_FULL;
+    }
+    if (same_map && rate_limited) {
+        return COOP_WORLD_REQ_IGNORE;
+    }
+    if (full_active) {
+        return COOP_WORLD_REQ_BUSY;
+    }
+    if (!same_map) {
+        return COOP_WORLD_REQ_FULL;
+    }
+    return COOP_WORLD_REQ_RADIUS;
+}
+
 /* Client: when the host last listed an NPC near us. */
 typedef struct CoopNpcTrack {
     int64_t obj;
@@ -2197,6 +2266,9 @@ void coop_middle_host_slot_synced(int slot)
     tig_net_send_app(&pkt, sizeof(pkt), slot);
     coop_rules_format_env(&pkt.rules, text, sizeof(text));
     tig_debug_printf("CoopMiddle: rules sent to slot %d: %s\n", slot, text);
+    /* pt425u: client is about to wipe/reload this map (or just did). */
+    coop_middle_host_mark_slot_map_reload(slot);
+    coop_lite_host_world_slot_invalidate(slot);
     coop_fog_slot_pending |= 1u << slot; /* M4: town map fog snapshot on the next fog tick */
     if (coop_rest_active && coop_rest_slot == slot) {
         coop_rest_active = false; /* a rejoin starts clean */
@@ -6497,6 +6569,7 @@ void coop_middle_session_reset(void)
 {
     int i;
 
+    coop_middle_host_slot_map_reload_reset();
     memset(coop_mid_fade_in_pend, 0, sizeof(coop_mid_fade_in_pend)); /* t417u */
     coop_rules_default(&coop_mid_rx_rules);
     coop_mid_rx_valid = false;
@@ -6538,6 +6611,7 @@ void coop_middle_session_reset(void)
 
 void coop_middle_slot_gone(int slot)
 {
+    coop_middle_host_slot_map_reload_clear(slot);
     coop_subinst_slot_gone(slot); /* M6: checkpoint kept, lease freed */
     if (slot > 0 && slot < 8) {
         /* M5: a traveller that left comes back on the map; no sleep wait for it. */

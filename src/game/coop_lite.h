@@ -2088,6 +2088,9 @@ bool coop_lite_sector_list_has(const int64_t* list, int cnt, int64_t id);
 int coop_lite_keep_ids(int64_t loc, int64_t* ids, int max);
 /* PT77y: true when an in-range slot has not yet been sent this NPC state. */
 bool coop_lite_npc_pos_force(unsigned int seen_mask, unsigned int in_range, bool unchanged);
+/* pt425u: forget this slot's NPC_POS seen bits, world-full key and
+   followers hash after SESSION_SYNC / a map-reload WORLD_REQ. */
+void coop_lite_host_world_slot_invalidate(int slot);
 
 int coop_lite_inv_sanitize(int64_t owner); /* PT53b */
 

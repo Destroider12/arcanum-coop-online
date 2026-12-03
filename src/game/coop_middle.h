@@ -549,6 +549,23 @@ bool coop_middle_lite_mode(void);
 void coop_middle_session_reset(void);
 void coop_middle_tick(unsigned int now_ms);
 void coop_middle_host_slot_synced(int slot); /* after SESSION_SYNC (join, rejoin) */
+/* pt425u: SESSION_SYNC reloads a pristine map on the client. Host-party
+   followers are not in that file. Mark the slot so the next WORLD_REQ
+   starts a full snapshot (same map key would otherwise get a radius
+   reply) and host NPC_POS / FOLLOWERS are re-announced. */
+void coop_middle_host_mark_slot_map_reload(int slot);
+bool coop_middle_host_slot_map_reload_pending(int slot);
+bool coop_middle_host_take_slot_map_reload(int slot); /* true once, then clear */
+void coop_middle_host_slot_map_reload_clear(int slot);
+void coop_middle_host_slot_map_reload_reset(void);
+typedef enum CoopWorldReqKind {
+    COOP_WORLD_REQ_IGNORE = 0, /* 3 s rate limit, same map, no reload */
+    COOP_WORLD_REQ_BUSY = 1,   /* full snapshot already paging */
+    COOP_WORLD_REQ_RADIUS = 2,
+    COOP_WORLD_REQ_FULL = 3
+} CoopWorldReqKind;
+CoopWorldReqKind coop_middle_world_req_kind(int stored_key, int req_key, bool same_pc,
+    bool slot_reloaded, bool rate_limited, bool full_active);
 void coop_middle_slot_gone(int slot);
 void coop_middle_map_changed(void);
 /* M6: a host system chat line (COOP_MID_CHAT_*) to everyone, shown here too. */
