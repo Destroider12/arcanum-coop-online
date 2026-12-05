@@ -8259,7 +8259,8 @@ static void coop_lite_suspend_watchdog(unsigned int now_ms)
     bool busy = intgame_mode_get() != INTGAME_MODE_MAIN || dialog_ui_is_local_pc_in_dialog();
     unsigned int held;
 
-    if (depth <= 0 || tig_net_has_local_authority() || busy || coop_apply_top > 0) {
+    if (depth <= 0 || tig_net_has_local_authority() || coop_subinst_client_active() || busy
+        || coop_apply_top > 0) {
         coop_suspend_leak_since_ms = 0;
         return;
     }
