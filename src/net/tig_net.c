@@ -1204,6 +1204,11 @@ bool tig_net_is_locally_suspended(void)
     return local_suspend_depth > 0;
 }
 
+int tig_net_local_suspend_depth(void)
+{
+    return local_suspend_depth;
+}
+
 int tig_net_last_message_size(void)
 {
     return last_message_size;

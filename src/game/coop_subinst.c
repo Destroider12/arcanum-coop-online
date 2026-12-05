@@ -38,12 +38,51 @@ static char lower(char c)
     return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
 }
 
+/* Windows reserved device stems (CON, PRN, AUX, NUL, COM1-9, LPT1-9),
+   case-insensitive, with or without the allowed extension. A trailing
+   space is already refused by the whitelist; a trailing extra '.' fails
+   the extension check (foo.md. is not a known suffix). */
+static bool filename_reserved_win(const char* name, size_t len)
+{
+    static const char* const reserved[] = {
+        "con", "prn", "aux", "nul",
+        "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+        "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    };
+    size_t i, slen;
+    const char* dot = NULL;
+    char stem[8];
+
+    for (i = 0; i < len; i++) {
+        if (name[i] == '.') {
+            dot = name + i;
+        }
+    }
+    slen = dot != NULL ? (size_t)(dot - name) : len;
+    if (slen < 3 || slen > 4) {
+        return false;
+    }
+    for (i = 0; i < slen; i++) {
+        stem[i] = lower(name[i]);
+    }
+    stem[slen] = '\0';
+    for (i = 0; i < sizeof(reserved) / sizeof(reserved[0]); i++) {
+        if (strcmp(stem, reserved[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool filename_safe_n(const char* name, size_t len)
 {
     size_t i;
 
     if (name == NULL || len < 4 || len > COOP_SUBINST_NAME_MAX || name[0] == '.') {
         return false; /* "x.md" is the shortest */
+    }
+    if (name[len - 1] == '.' || name[len - 1] == ' ') {
+        return false;
     }
     for (i = 0; i < len; i++) {
         char c = name[i];
@@ -55,6 +94,9 @@ static bool filename_safe_n(const char* name, size_t len)
         if (c == '.' && i + 1 < len && name[i + 1] == '.') {
             return false;
         }
+    }
+    if (filename_reserved_win(name, len)) {
+        return false;
     }
     {
         static const char* const exts[] = { ".dif", ".mdy", ".md", ".des" };

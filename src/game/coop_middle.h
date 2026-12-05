@@ -553,8 +553,14 @@ int coop_middle_classify_client_talk(bool is_merchant, bool follows_other, bool 
 bool coop_middle_dialog_filter_options(bool lite);
 /* Party-talk refuse lines (reason from coop_lite_party_talk_check / 5 = NPC missing). */
 void coop_middle_talk_refuse_text(int reason, bool lite, bool ru, char* buf, size_t sz);
-/* Client: SAP_USE was refused by the vanilla script gate; still open the book UI. */
+/* Client: SAP_USE was refused by the vanilla script gate; still open the book UI
+   only when scripts did not actually run (shared-map client, not a solo instance). */
 bool coop_middle_client_written_open_local(bool script_ok);
+/* true: local_suspend_depth has been held with no UI / local-authority / apply
+   scope for held_ms — reset it (and log) to recover a leaked suspend. */
+#define COOP_SUSPEND_LEAK_MS 2000u
+bool coop_middle_suspend_watchdog_should_reset(int depth, bool local_authority, bool ui_busy,
+    bool apply_scope, unsigned int held_ms);
 void coop_middle_session_reset(void);
 void coop_middle_tick(unsigned int now_ms);
 void coop_middle_host_slot_synced(int slot); /* after SESSION_SYNC (join, rejoin) */

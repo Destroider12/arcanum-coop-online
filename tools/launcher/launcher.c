@@ -70,6 +70,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #ifdef LAUNCHER_UPNP
 #include <miniupnpc.h>
@@ -997,13 +998,36 @@ static void start_game(void)
             snprintf(cmd, sizeof(cmd), "\"%s\"%s -coop -host %d%s", exe, windowed ? " -window" : "", port_of(addr),
                 log_arg);
         } else if (steam) {
-            snprintf(cmd, sizeof(cmd), "\"%s\"%s -coop -join %s%s", exe, windowed ? " -window" : "", steam_id,
+            size_t k;
+
+            for (k = 0; steam_id[k] != '\0'; k++) {
+                if (!isdigit((unsigned char)steam_id[k])) {
+                    set_status("SteamID64 must be digits only.");
+                    return;
+                }
+            }
+            snprintf(cmd, sizeof(cmd), "\"%s\"%s -coop -join \"%s\"%s", exe, windowed ? " -window" : "", steam_id,
                 log_arg);
         } else {
+            size_t k;
+
             if (strchr(addr, ':') == NULL) {
                 strncat(addr, ":7777", sizeof(addr) - strlen(addr) - 1);
             }
-            snprintf(cmd, sizeof(cmd), "\"%s\"%s -coop -join %s%s", exe, windowed ? " -window" : "", addr, log_arg);
+            if (addr[0] == '\0' || !isalnum((unsigned char)addr[0])) {
+                set_status("Enter a valid host IP:port.");
+                return;
+            }
+            for (k = 0; addr[k] != '\0'; k++) {
+                unsigned char c = (unsigned char)addr[k];
+
+                if (!isalnum(c) && c != '.' && c != '-' && c != '_' && c != ':') {
+                    set_status("Enter a valid host IP:port.");
+                    return;
+                }
+            }
+            snprintf(cmd, sizeof(cmd), "\"%s\"%s -coop -join \"%s\"%s", exe, windowed ? " -window" : "", addr,
+                log_arg);
         }
         SetEnvironmentVariableA("ARCANUM_LOG_FILE", NULL); /* the role log path above wins */
     }
@@ -1908,6 +1932,12 @@ static char* upd_get(const char* url, DWORD* out_len, DWORD max)
     DWORD got;
     char chunk[16384];
 
+    if (url == NULL || _strnicmp(url, "https://", 8) != 0) {
+        if (out_len != NULL) {
+            *out_len = 0;
+        }
+        return NULL;
+    }
     net = InternetOpenA("arcanum-coop-launcher", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
     if (net == NULL) {
         return NULL;

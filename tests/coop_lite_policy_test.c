@@ -2623,6 +2623,46 @@ int main(int argc, char** argv)
                 fprintf(stderr, "PT77 sanitize got '%s'\n", buf);
                 return 1;
             }
+            /* UTF-8 Cyrillic must stay; raw 0x80 (CP1251) must stay. */
+            strcpy(buf, "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82");
+            coop_lite_chat_sanitize(buf, sizeof(buf));
+            if (strcmp(buf, "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82") != 0) {
+                fprintf(stderr, "sanitize cyrillic\n");
+                return 1;
+            }
+            strcpy(buf, "\x80hi");
+            coop_lite_chat_sanitize(buf, sizeof(buf));
+            if (strcmp(buf, "\x80hi") != 0) {
+                fprintf(stderr, "sanitize cp1251 high byte\n");
+                return 1;
+            }
+            /* UTF-8 bidi U+202E and C1 U+009D become spaces and are trimmed. */
+            strcpy(buf, "ab\xE2\x80\xAE""cd");
+            coop_lite_chat_sanitize(buf, sizeof(buf));
+            if (strcmp(buf, "ab cd") != 0) /* bidi U+202E stripped */ {
+                fprintf(stderr, "sanitize bidi got '%s'\n", buf);
+                return 1;
+            }
+            strcpy(buf, "x\xC2\x9Dy");
+            coop_lite_chat_sanitize(buf, sizeof(buf));
+            if (strcmp(buf, "x y") != 0) {
+                fprintf(stderr, "sanitize C1 got '%s'\n", buf);
+                return 1;
+            }
+            {
+                unsigned char tok[16];
+                const char* good = "0123456789abcdef0123456789abcdef";
+                const char* gap = "0123456789abcdef 123456789abcdef0";
+
+                if (!coop_lite_token_parse_hex(good, tok) || tok[0] != 0x01 || tok[15] != 0xef) {
+                    fprintf(stderr, "token parse hex\n");
+                    return 1;
+                }
+                if (coop_lite_token_parse_hex(gap, tok)) {
+                    fprintf(stderr, "token parse whitespace\n");
+                    return 1;
+                }
+            }
             /* PT83: idle critters (no effects, no light) keyframe slower. */
             if (coop_lite_fx_keyframe_ms(0, false) != COOP_FX_KEYFRAME_IDLE_MS
                 || coop_lite_fx_keyframe_ms(2, false) != COOP_FX_KEYFRAME_MS

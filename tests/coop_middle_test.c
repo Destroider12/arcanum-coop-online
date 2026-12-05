@@ -1426,6 +1426,16 @@ static void test_m6_filenames(void)
     CHECK(!coop_subinst_filename_safe("x.sav"));
     CHECK(!coop_subinst_filename_safe("x.dif.exe"));
     CHECK(!coop_subinst_filename_safe("x y.dif"));
+    CHECK(!coop_subinst_filename_safe("con.md"));
+    CHECK(!coop_subinst_filename_safe("CON.DIF"));
+    CHECK(!coop_subinst_filename_safe("nul.des"));
+    CHECK(!coop_subinst_filename_safe("prn.mdy"));
+    CHECK(!coop_subinst_filename_safe("aux.md"));
+    CHECK(!coop_subinst_filename_safe("com1.dif"));
+    CHECK(!coop_subinst_filename_safe("lpt9.md"));
+    CHECK(!coop_subinst_filename_safe("Com5.des"));
+    CHECK(coop_subinst_filename_safe("console.md"));
+    CHECK(coop_subinst_filename_safe("notcon.md"));
     memset(longname, 'a', sizeof(longname));
     strcpy(longname + 59, ".dif"); /* 63 chars */
     CHECK(coop_subinst_filename_safe(longname));
@@ -2956,10 +2966,22 @@ static void test_pt426u_talk_and_written(void)
     CHECK(!coop_middle_client_written_open_local(true));
     tig_net_test_force_role(true, true, false);
     CHECK(coop_middle_client_written_open_local(false));
+    tig_net_local_suspend_begin();
+    tig_net_set_local_authority(true);
+    CHECK(!coop_middle_client_written_open_local(false)); /* solo instance: honor the script */
+    tig_net_set_local_authority(false);
+    tig_net_local_suspend_end();
     tig_net_test_force_role(true, true, true);
     CHECK(!coop_middle_client_written_open_local(false));
     tig_net_test_force_role(false, false, false);
     CHECK(!coop_middle_client_written_open_local(false));
+
+    CHECK(!coop_middle_suspend_watchdog_should_reset(0, false, false, false, 3000));
+    CHECK(!coop_middle_suspend_watchdog_should_reset(1, true, false, false, 3000));
+    CHECK(!coop_middle_suspend_watchdog_should_reset(1, false, true, false, 3000));
+    CHECK(!coop_middle_suspend_watchdog_should_reset(1, false, false, true, 3000));
+    CHECK(!coop_middle_suspend_watchdog_should_reset(1, false, false, false, 1999));
+    CHECK(coop_middle_suspend_watchdog_should_reset(2, false, false, false, 2000));
 
     {
         unsigned int h = coop_lite_inven_written_pack(2, 1400);

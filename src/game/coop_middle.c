@@ -2012,10 +2012,22 @@ bool coop_middle_client_written_open_local(bool script_ok)
     if (script_ok) {
         return false; /* the engine opens the UI itself */
     }
-    /* Vanilla script_execute returns false on a client for every script
-       except 997/999, so item_use_on_obj never reached the written UI.
-       Notes and books only open a UI: open it here. */
-    return tig_net_is_coop_enabled() && !tig_net_is_host();
+    /* On a shared-map client, script_execute returns false for every script
+       except 997/999 *without running it*, so a false result is not a real
+       refusal. Prefer sending the use to the host (host_usable WRITTEN +
+       Packet100/3) so SAP_USE quest flags run there. This fallback is only
+       for the rare case the intent was not sent. Inside a solo instance
+       (local authority) scripts actually run — honor their result. */
+    if (!tig_net_is_coop_enabled() || tig_net_is_host() || tig_net_has_local_authority()) {
+        return false;
+    }
+    return true;
+}
+
+bool coop_middle_suspend_watchdog_should_reset(int depth, bool local_authority, bool ui_busy,
+    bool apply_scope, unsigned int held_ms)
+{
+    return depth > 0 && !local_authority && !ui_busy && !apply_scope && held_ms >= COOP_SUSPEND_LEAK_MS;
 }
 
 /* Client: when the host last listed an NPC near us. */

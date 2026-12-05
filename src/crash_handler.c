@@ -537,7 +537,16 @@ static unsigned long long crash_watch_limit(void)
     unsigned long long limit = 4096ull << 20;
 
     if (env != NULL && env[0] != '\0') {
-        return strtoull(env, NULL, 10) << 20;
+        unsigned long long mb = strtoull(env, NULL, 10);
+
+        /* Clamp before the << 20 so a huge value cannot wrap. */
+        if (mb < 256ull) {
+            mb = 256ull;
+        }
+        if (mb > 32768ull) {
+            mb = 32768ull; /* 32 GiB */
+        }
+        return mb << 20;
     }
     memset(&ms, 0, sizeof(ms));
     ms.dwLength = sizeof(ms);

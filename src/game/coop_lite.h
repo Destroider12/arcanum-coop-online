@@ -1234,6 +1234,8 @@ bool coop_lite_autoload_wanted(const char* env);
  */
 #define COOP_PARKED_MAX 16
 uint64_t coop_lite_token_hash(const unsigned char token[16]); /* 0: no token */
+/* 32 hex digits, no whitespace; false leaves token untouched. */
+bool coop_lite_token_parse_hex(const char* hex, unsigned char token[16]);
 void coop_lite_parked_reset(void);
 bool coop_lite_parked_put(uint64_t hash, const unsigned char oid[24]);
 /* Removes and returns the entry. */

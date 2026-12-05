@@ -9,6 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef COOP_RULES_NO_LOG
+void tig_debug_printf(const char* fmt, ...);
+#define COOP_RULES_LOG(...) tig_debug_printf(__VA_ARGS__)
+#else
+#define COOP_RULES_LOG(...) ((void)0)
+#endif
+
 void coop_rules_default(CoopRules* r)
 {
     if (r == NULL) {
@@ -137,7 +144,10 @@ int coop_rules_parse_env(CoopRules* r, const char* env_str)
         }
         key[kn] = '\0';
         if (*p != '=') {
-            continue; /* bare word: ignored */
+            if (key[0] != '\0') {
+                COOP_RULES_LOG("CoopRules: ignored bare word '%s'\n", key);
+            }
+            continue;
         }
         p++;
         while (*p != '\0' && *p != ',' && *p != ';') {
@@ -176,6 +186,9 @@ int coop_rules_parse_env(CoopRules* r, const char* env_str)
                 used++;
                 break;
             }
+        }
+        if (i >= COOP_RULES_KEY_COUNT && key[0] != '\0') {
+            COOP_RULES_LOG("CoopRules: unknown key '%s'\n", key);
         }
     }
     coop_rules_sanitize(r);

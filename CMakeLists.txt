@@ -819,7 +819,7 @@ if(WIN32)
     # PT62: build sha + protocol go into the bug report.
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/net/tig_net.h" COOP_PROTO_LINE REGEX "^#define TIG_NET_PROTOCOL ")
     string(REGEX REPLACE ".*TIG_NET_PROTOCOL +([0-9]+).*" "\\1" COOP_PROTO_NUM "${COOP_PROTO_LINE}")
-    target_compile_definitions(arcanum-coop-launcher PRIVATE COOP_BUILD_SHA="${COOP_BUILD_SHA}" COOP_PROTOCOL=${COOP_PROTO_NUM})
+    target_compile_definitions(arcanum-coop-launcher PRIVATE COOP_BUILD_SHA="${COOP_BUILD_SHA}" COOP_PROTOCOL=${COOP_PROTO_NUM} COOP_RULES_NO_LOG=1)
     if(ARCANUM_UPNP)
         target_link_libraries(arcanum-coop-launcher PRIVATE miniupnpc)
         target_compile_definitions(arcanum-coop-launcher PRIVATE LAUNCHER_UPNP=1)

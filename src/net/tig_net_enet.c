@@ -17,6 +17,21 @@ void tig_debug_printf(const char* fmt, ...);
 static ENetHost* tne_host;
 static bool tne_ready;
 
+/* App packets are capped at TIG_NET_MAX_PACKET (16 KiB): CMAP/subinst chunks
+   are 4096+0x18, world-state chunks 4112, inventory layout <= 12288. ENet's
+   defaults are 32 MiB for both maximumPacketSize and maximumWaitingData, so a
+   first fragment can malloc 32 MiB before the app sees the packet. 32 KiB is
+   2x the app cap; 2 MiB waiting is enough for several in-flight packets
+   without a 32 MiB x peers hold. */
+static void tne_apply_limits(ENetHost* host)
+{
+    if (host == NULL) {
+        return;
+    }
+    host->maximumPacketSize = 32 * 1024;
+    host->maximumWaitingData = 2 * 1024 * 1024;
+}
+
 static bool tne_init(void)
 {
     if (tne_ready) {
@@ -41,6 +56,7 @@ static bool tne_listen(int port, int max_peers, int channels)
     address.host = ENET_HOST_ANY;
     address.port = (enet_uint16)port;
     tne_host = enet_host_create(&address, (size_t)max_peers, (size_t)channels, 0, 0);
+    tne_apply_limits(tne_host);
     return tne_host != NULL;
 }
 
@@ -54,6 +70,7 @@ static TigNetTPeer* tne_connect(const char* target, int port, int channels)
         tig_debug_printf("tig_net: client host create failed\n");
         return NULL;
     }
+    tne_apply_limits(tne_host);
     if (enet_address_set_host(&address, target) != 0) {
         /* Review PT24 #2: unresolvable name - address.host is garbage. */
         tig_debug_printf("tig_net: cannot resolve join host '%s'\n", target);

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <time.h>
 
 #include "net/tig_net.h"
@@ -192,6 +193,22 @@ static int64_t coop_lite_host_pc_obj(void)
 #include "ui/inven_ui.h"
 #include "ui/sleep_ui.h"
 #include "ui/dialog_ui.h"
+#include "ui/intgame.h"
+#ifdef _WIN32
+#include <windows.h>
+#ifdef near
+#undef near
+#endif
+#ifdef far
+#undef far
+#endif
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+#endif
 #include "coop_paths.h"
 
 static bool coop_lite_npc_is_merchant(int64_t npc_obj)
@@ -2393,12 +2410,7 @@ static bool coop_lite_load_or_create_token(unsigned char token[16])
         if (tig_file_fread(hex, 32, 1, stream) == 1) {
             bool ok = true;
 
-            for (i = 0; i < 16 && ok; i++) {
-                unsigned int b;
-
-                ok = sscanf(hex + i * 2, "%2x", &b) == 1;
-                token[i] = (unsigned char)b;
-            }
+            ok = coop_lite_token_parse_hex(hex, token);
             if (ok && coop_lite_token_hash(token) != 0) {
                 tig_file_fclose(stream);
                 return true;
@@ -2417,10 +2429,30 @@ static bool coop_lite_load_or_create_token(unsigned char token[16])
             fclose(rnd);
         }
         if (!got) {
-            /* No /dev/urandom (Windows): mix clocks and addresses. */
+#if defined(_WIN32)
+            /* RtlGenRandom (SystemFunction036) in advapi32: 16 CSPRNG bytes. */
+            HMODULE adv = LoadLibraryA("advapi32.dll");
+
+            if (adv != NULL) {
+                BOOLEAN(APIENTRY * rtl_gen)(PVOID, ULONG) = (BOOLEAN(APIENTRY*)(PVOID, ULONG))GetProcAddress(adv,
+                    "SystemFunction036");
+
+                if (rtl_gen != NULL) {
+                    got = rtl_gen(token, 16) != 0;
+                }
+                FreeLibrary(adv);
+            }
+            if (!got) {
+                tig_debug_printf("CoopLite: RtlGenRandom failed\n");
+            }
+#endif
+        }
+        if (!got) {
+            /* Last resort (no urandom, no RtlGenRandom): mix clocks and addresses. */
             uint64_t s = (uint64_t)SDL_GetPerformanceCounter() ^ ((uint64_t)time(NULL) << 32)
                 ^ (uint64_t)(uintptr_t)&s ^ (uint64_t)(uintptr_t)token;
 
+            tig_debug_printf("CoopLite: rejoin token used a weak PRNG fallback\n");
             for (i = 0; i < 16; i++) {
                 s ^= s << 13;
                 s ^= s >> 7;
@@ -8214,6 +8246,37 @@ void coop_lite_world_hooks_refresh(void)
     tig_net_local_suspend_resume(depth);
 }
 
+#ifndef COOP_LITE_TEST_STUBS
+static unsigned int coop_suspend_leak_since_ms;
+
+/* If local_suspend_depth stays >0 with no dialog/UI and no solo-instance
+   local authority, movement sees tig_net_is_active() == false forever.
+   Reset after COOP_SUSPEND_LEAK_MS and log. Must run even when is_active
+   is already false (otherwise this tick would return first). */
+static void coop_lite_suspend_watchdog(unsigned int now_ms)
+{
+    int depth = tig_net_local_suspend_depth();
+    bool busy = intgame_mode_get() != INTGAME_MODE_MAIN || dialog_ui_is_local_pc_in_dialog();
+    unsigned int held;
+
+    if (depth <= 0 || tig_net_has_local_authority() || busy || coop_apply_top > 0) {
+        coop_suspend_leak_since_ms = 0;
+        return;
+    }
+    if (coop_suspend_leak_since_ms == 0) {
+        coop_suspend_leak_since_ms = now_ms != 0 ? now_ms : 1;
+        return;
+    }
+    held = now_ms - coop_suspend_leak_since_ms;
+    if (!coop_middle_suspend_watchdog_should_reset(depth, false, false, false, held)) {
+        return;
+    }
+    tig_debug_printf("CoopLite: leaked suspend (depth %d) — reset\n", depth);
+    (void)tig_net_local_suspend_pause();
+    coop_suspend_leak_since_ms = 0;
+}
+#endif
+
 void coop_lite_ping(unsigned int now_ms)
 {
     coop_obj_now_ms = now_ms;
@@ -8221,6 +8284,7 @@ void coop_lite_ping(unsigned int now_ms)
     coop_travel_tick(now_ms);
     coop_middle_tick(now_ms); /* Coop Middle */
 #ifndef COOP_LITE_TEST_STUBS
+    coop_lite_suspend_watchdog(now_ms);
     int slot;
     coop_manifest_client_notice_tick(); /* M10: show a host refusal */
     int64_t obj;
@@ -15370,6 +15434,31 @@ typedef struct CoopParked {
 
 static CoopParked coop_parked[COOP_PARKED_MAX];
 
+bool coop_lite_token_parse_hex(const char* hex, unsigned char token[16])
+{
+    int i;
+
+    if (hex == NULL || token == NULL) {
+        return false;
+    }
+    for (i = 0; i < 16; i++) {
+        unsigned int b;
+        unsigned char c0 = (unsigned char)hex[i * 2];
+        unsigned char c1 = (unsigned char)hex[i * 2 + 1];
+
+        /* Reject whitespace / non-hex so sscanf("%2x") cannot skip a gap
+           and shift the rest of the token. */
+        if (!isxdigit(c0) || !isxdigit(c1)) {
+            return false;
+        }
+        if (sscanf(hex + i * 2, "%2x", &b) != 1 || b > 255) {
+            return false;
+        }
+        token[i] = (unsigned char)b;
+    }
+    return true;
+}
+
 uint64_t coop_lite_token_hash(const unsigned char token[16])
 {
     uint64_t h = 1469598103934665603ull; /* FNV-1a 64 */
@@ -18922,9 +19011,13 @@ static bool coop_lite_item_host_usable(int64_t item)
 
     Script scr;
 
-    /* PT52: scrolls and script-driven items too; written notes/books
-       (OBJ_TYPE_WRITTEN) stay local (they only open a UI). */
+    /* PT52: scrolls and script-driven items too. */
     if (type == OBJ_TYPE_FOOD || type == OBJ_TYPE_SCROLL) {
+        return true;
+    }
+    /* Notes/books: the host runs SAP_USE (quest flags) and opens the UI
+       via Packet100/3. A client cannot run those scripts (only 997/999). */
+    if (type == OBJ_TYPE_WRITTEN) {
         return true;
     }
     /* PT77g: trap devices (Magickal Trap on a door, dynamite...) too: run
@@ -18933,7 +19026,7 @@ static bool coop_lite_item_host_usable(int64_t item)
     if (trap_is_trap_device(item)) {
         return true;
     }
-    if (type == OBJ_TYPE_WRITTEN || type == OBJ_TYPE_KEY || type == OBJ_TYPE_KEY_RING) {
+    if (type == OBJ_TYPE_KEY || type == OBJ_TYPE_KEY_RING) {
         return false;
     }
     obj_arrayfield_script_get(item, OBJ_F_SCRIPTS_IDX, SAP_USE, &scr);
@@ -22160,16 +22253,48 @@ void coop_lite_chat_sanitize(char* text, size_t max_len)
     size_t i;
     size_t o;
     char* start;
+    unsigned char* t;
 
     if (text == NULL || max_len == 0) {
         return;
     }
-    for (i = 0; text[i] != '\0' && i + 1 < max_len; i++) {
-        if ((unsigned char)text[i] < 0x20 || text[i] == 0x7F) {
-            text[i] = ' ';
+    /* Chat may be UTF-8 (SDL text input) or a legacy 8-bit code page
+       (CP1251). Do not strip raw 0x80-0x9F bytes: those are Cyrillic in
+       CP1251 and UTF-8 continuation bytes. Only strip Unicode C1 and
+       bidi controls when they appear as UTF-8 sequences. */
+    t = (unsigned char*)text;
+    o = 0;
+    for (i = 0; t[i] != '\0' && i + 1 < max_len; ) {
+        unsigned char c = t[i];
+
+        if (c == 0xC2 && i + 2 < max_len && t[i + 1] >= 0x80 && t[i + 1] <= 0x9F) {
+            text[o++] = ' ';
+            i += 2;
+            continue;
         }
+        if (c == 0xE2 && i + 3 < max_len && t[i + 1] == 0x80) {
+            unsigned char b2 = t[i + 2];
+
+            if (b2 == 0x8E || b2 == 0x8F || (b2 >= 0xAA && b2 <= 0xAE)) {
+                text[o++] = ' ';
+                i += 3;
+                continue;
+            }
+        }
+        if (c == 0xE2 && i + 3 < max_len && t[i + 1] == 0x81 && t[i + 2] >= 0xA6 && t[i + 2] <= 0xA9) {
+            text[o++] = ' ';
+            i += 3;
+            continue;
+        }
+        if (c < 0x20 || c == 0x7F) {
+            text[o++] = ' ';
+            i++;
+            continue;
+        }
+        text[o++] = (char)c;
+        i++;
     }
-    text[max_len - 1] = '\0';
+    text[o] = '\0';
     /* trim leading spaces */
     start = text;
     while (*start == ' ') {

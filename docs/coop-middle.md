@@ -1,6 +1,6 @@
-# Coop Middle (release notes M1-M9)
+# Coop Middle (release notes M1-M10)
 
-Coop Middle is the development line after the **Coop Lite 1.0** release. It lives on branch `coop-middle`, which starts from `74a7076f` (tag `coop-lite-v1.0`). Coop Lite itself is maintained separately on branch `coop-lite` (same commit). M8 added the sleep-consent window, personal reputations, a full solo-instance commit, optional dynamic difficulty, and party UX. M9 completes the solo-instance follower commit, adds independent trains and ships, extended Alt/chat/F10 UX, and launcher presets (protocol 62).
+Coop Middle is the development line after the **Coop Lite 1.0** release. It lives on branch `coop-middle`, which starts from `74a7076f` (tag `coop-lite-v1.0`). Coop Lite itself is maintained separately on branch `coop-lite` (same commit). M8 added the sleep-consent window, personal reputations, a full solo-instance commit, optional dynamic difficulty, and party UX. M9 completes the solo-instance follower commit, adds independent trains and ships, extended Alt/chat/F10 UX, and launcher presets (protocol 62). M10 adds a data manifest on HELLO, a reason text on `CTRL_REFUSE`, and loopback transport tests (protocol 63).
 
 | Line | Branch | Protocol (`TIG_NET_PROTOCOL`) |
 | --- | --- | --- |
@@ -14,7 +14,8 @@ Coop Middle is the development line after the **Coop Lite 1.0** release. It live
 | Coop Middle M7 | `coop-middle` (up to `3e841364`) | 59 |
 | Coop Middle after M7 (auto-levelling) | `coop-middle` | 60 |
 | Coop Middle M8 | `coop-middle` | 61 |
-| Coop Middle M9 | `coop-middle` | **62** |
+| Coop Middle M9 | `coop-middle` | 62 |
+| Coop Middle M10 | `coop-middle` | **63** |
 
 Lite and Middle builds (and different Middle stages) refuse each other at the handshake. Every player needs the same build. Single player (no `-coop`) is unchanged: every Middle entry point returns at once outside a co-op session.
 
@@ -54,6 +55,10 @@ The host's launcher builds `ARCANUM_COOP_RULES` (e.g. `gold=0,loot=1,rest=1,trad
 | `xp` (`xp_mult_pct`) | XP %, 100..250 | 100 | XP % combo (`xp_mult_pct`) | M3 |
 | `asave` (`autosave_min`, `autosave`) | host autosave interval in minutes: 0 = off, else 5..60 (1 -> 5, 999 -> 60) | 10 | Auto-save combo Off / 5 / 10 / 15 / 30 min (`autosave_min`) | M7 |
 | `lite` (`lite_mode`, `coop_lite`) | Coop Lite mode: the session plays as the Coop Lite 1.0 release (see below); written to the env string only when on | off | Coop Lite mode (as release 1.0) (`lite_mode`) | after M7 |
+
+### M10 (protocol 63)
+
+Protocol is **63** (M9 was 62). HELLO carries the data manifest (module + `.dat` hashes) so a mismatched client is refused before join; `CTRL_REFUSE` can carry a reason text. Host and client must both be M10 builds.
 
 ### M9 (protocol 62)
 
@@ -667,7 +672,7 @@ M6 / M7 hooks:
 | File | Hook |
 | --- | --- |
 | `coop_subinst.h/.c` (new, M6) | solo instances; M7: `coop_subinst_host_lease_mask`, `coop_subinst_host_commit_busy`, `SLEEP_APPLY` in the packet filter, `coop_middle_subinst_local_tick` + pause-frozen checkpoint clock in `coop_subinst_ping` |
-| `tig_net.h` | protocol 59 (M7); 60 (after M7: `flvl` / `plvl`); 61 (M8: `NpcStats` spell_tech 25, `dscale`); 62 (M9: trains/ships local fade, whisper, completed follower commit, launcher presets) |
+| `tig_net.h` | protocol 59 (M7); 60 (after M7: `flvl` / `plvl`); 61 (M8: `NpcStats` spell_tech 25, `dscale`); 62 (M9: trains/ships local fade, whisper, completed follower commit, launcher presets); 63 (M10: HELLO data manifest, CTRL_REFUSE text) |
 | `teleport.c` | t403u: `coop_middle_host_solo_hop` for the solo hop; null / freed follower and item handles skipped |
 | `map.c` | t404u: `coop_middle_mobile_dif_skip` when a `mobile.md` record names an object the map does not have (co-op only) |
 | `script.c` | t405u: `coop_middle_script_fade_retarget` instead of always redirecting a party PC to the host |

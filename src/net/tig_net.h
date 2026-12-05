@@ -162,6 +162,7 @@ bool tig_net_welcome_slot_valid(int slot);
 void tig_net_local_suspend_begin(void);
 void tig_net_local_suspend_end(void);
 bool tig_net_is_locally_suspended(void);
+int tig_net_local_suspend_depth(void);
 /* Leave local suspension for one network request (returns the depth). */
 int tig_net_local_suspend_pause(void);
 void tig_net_local_suspend_resume(int depth);
