@@ -8248,6 +8248,72 @@ void coop_lite_world_hooks_refresh(void)
 
 #ifndef COOP_LITE_TEST_STUBS
 static unsigned int coop_suspend_leak_since_ms;
+static unsigned int coop_move_diag_log_ms;
+static unsigned int coop_move_issued_ms;
+static int64_t coop_move_issued_loc;
+static bool coop_move_issued_valid;
+
+#define COOP_MOVE_DIAG_MS 500u
+#define COOP_MOVE_STUCK_MS 1000u
+
+static void coop_lite_client_move_diag_log(int64_t pc, unsigned int now_ms)
+{
+    unsigned int flags = 0;
+    int goal = -1;
+    int dlg = 0;
+
+    if (coop_move_diag_log_ms != 0
+        && !coop_lite_interval_elapsed(coop_move_diag_log_ms, now_ms, COOP_MOVE_DIAG_MS)) {
+        return;
+    }
+    coop_move_diag_log_ms = now_ms != 0 ? now_ms : 1;
+    if (pc != OBJ_HANDLE_NULL) {
+        flags = (unsigned int)obj_field_int32_get(pc, OBJ_F_FLAGS);
+        goal = anim_primary_goal_type(pc);
+    }
+    if (dialog_ui_is_local_pc_in_dialog()) {
+        dlg |= 1;
+    }
+    if (dialog_ui_coop_view_is_open()) {
+        dlg |= 2;
+    }
+    tig_debug_printf(
+        "CoopLite: move refused: depth=%d flat=%d noblock=%d goal=%d mplock=%d dlg=%d mode=%d authority=%d\n",
+        tig_net_local_suspend_depth(),
+        (flags & OF_FLAT) != 0,
+        (flags & OF_NO_BLOCK) != 0,
+        goal,
+        multiplayer_is_locked() ? 1 : 0,
+        dlg,
+        (int)intgame_mode_get(),
+        tig_net_has_local_authority() ? 1 : 0);
+}
+
+static void coop_lite_client_move_stuck_tick(unsigned int now_ms)
+{
+    int64_t pc;
+
+    if (!coop_move_issued_valid || !tig_net_is_coop_enabled() || sub_529520() == 0) {
+        return;
+    }
+    if (tig_net_local_suspend_depth() != 0) {
+        return;
+    }
+    pc = player_get_local_pc_obj();
+    if (pc == OBJ_HANDLE_NULL) {
+        coop_move_issued_valid = false;
+        return;
+    }
+    if (obj_field_int64_get(pc, OBJ_F_LOCATION) != coop_move_issued_loc) {
+        coop_move_issued_valid = false;
+        return;
+    }
+    if (!coop_lite_interval_elapsed(coop_move_issued_ms, now_ms, COOP_MOVE_STUCK_MS)) {
+        return;
+    }
+    coop_lite_client_move_diag_log(pc, now_ms);
+    coop_move_issued_valid = false;
+}
 
 /* If local_suspend_depth stays >0 with no dialog/UI and no solo-instance
    local authority, movement sees tig_net_is_active() == false forever.
@@ -8278,6 +8344,36 @@ static void coop_lite_suspend_watchdog(unsigned int now_ms)
 }
 #endif
 
+void coop_lite_client_move_attempt(int64_t obj, bool drives, bool started)
+{
+#ifdef COOP_LITE_TEST_STUBS
+    (void)obj;
+    (void)drives;
+    (void)started;
+#else
+    unsigned int now;
+    int64_t pc;
+
+    /* Client only (slot != host), including under local suspend.
+       Single player (coop off) is a no-op. */
+    if (!tig_net_is_coop_enabled() || sub_529520() == 0) {
+        return;
+    }
+    pc = player_get_local_pc_obj();
+    if (obj == OBJ_HANDLE_NULL || obj != pc) {
+        return;
+    }
+    now = coop_obj_now_ms != 0 ? coop_obj_now_ms : 1;
+    coop_move_issued_ms = now;
+    coop_move_issued_loc = obj_field_int64_get(pc, OBJ_F_LOCATION);
+    coop_move_issued_valid = true;
+    if (drives && started) {
+        return;
+    }
+    coop_lite_client_move_diag_log(pc, now);
+#endif
+}
+
 void coop_lite_ping(unsigned int now_ms)
 {
     coop_obj_now_ms = now_ms;
@@ -8286,6 +8382,7 @@ void coop_lite_ping(unsigned int now_ms)
     coop_middle_tick(now_ms); /* Coop Middle */
 #ifndef COOP_LITE_TEST_STUBS
     coop_lite_suspend_watchdog(now_ms);
+    coop_lite_client_move_stuck_tick(now_ms);
     int slot;
     coop_manifest_client_notice_tick(); /* M10: show a host refusal */
     int64_t obj;

@@ -755,6 +755,11 @@ static tig_font_handle_t cdv_font_mine;
 static tig_font_handle_t cdv_font_hint;
 static bool cdv_fonts_ready;
 static CoopDialogView cdv_view;
+
+bool dialog_ui_coop_view_is_open(void)
+{
+    return cdv_view.open;
+}
 static int cdv_x;
 static int cdv_y;
 static int cdv_w;

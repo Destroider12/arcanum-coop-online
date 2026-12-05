@@ -13711,15 +13711,17 @@ static bool anim_goal_move_to_tile_impl(int64_t obj, int64_t loc)
 bool anim_goal_move_to_tile(int64_t obj, int64_t loc)
 {
     bool rc;
+    bool drives = coop_lite_client_drives_obj(obj);
 
-    if (coop_lite_client_drives_obj(obj)) {
+    if (drives) {
         tig_net_local_suspend_begin();
         rc = anim_goal_move_to_tile_impl(obj, loc);
         tig_net_local_suspend_end();
-        return rc;
+    } else {
+        rc = anim_goal_move_to_tile_impl(obj, loc);
     }
-
-    return anim_goal_move_to_tile_impl(obj, loc);
+    coop_lite_client_move_attempt(obj, drives, rc);
+    return rc;
 }
 
 // 0x4339A0
@@ -13801,15 +13803,17 @@ static bool sub_433A00_impl(int64_t obj, int64_t loc, bool a3)
 bool sub_433A00(int64_t obj, int64_t loc, bool a3)
 {
     bool rc;
+    bool drives = coop_lite_client_drives_obj(obj);
 
-    if (coop_lite_client_drives_obj(obj)) {
+    if (drives) {
         tig_net_local_suspend_begin();
         rc = sub_433A00_impl(obj, loc, a3);
         tig_net_local_suspend_end();
-        return rc;
+    } else {
+        rc = sub_433A00_impl(obj, loc, a3);
     }
-
-    return sub_433A00_impl(obj, loc, a3);
+    coop_lite_client_move_attempt(obj, drives, rc);
+    return rc;
 }
 
 // 0x433C80
@@ -13929,15 +13933,17 @@ static bool anim_goal_run_to_tile_impl(int64_t obj, int64_t loc)
 bool anim_goal_run_to_tile(int64_t obj, int64_t loc)
 {
     bool rc;
+    bool drives = coop_lite_client_drives_obj(obj);
 
-    if (coop_lite_client_drives_obj(obj)) {
+    if (drives) {
         tig_net_local_suspend_begin();
         rc = anim_goal_run_to_tile_impl(obj, loc);
         tig_net_local_suspend_end();
-        return rc;
+    } else {
+        rc = anim_goal_run_to_tile_impl(obj, loc);
     }
-
-    return anim_goal_run_to_tile_impl(obj, loc);
+    coop_lite_client_move_attempt(obj, drives, rc);
+    return rc;
 }
 
 // 0x434030
@@ -14054,15 +14060,17 @@ static bool anim_goal_move_near_tile_impl(int64_t source_obj, int64_t target_loc
 bool anim_goal_move_near_tile(int64_t source_obj, int64_t target_loc, int range)
 {
     bool rc;
+    bool drives = coop_lite_client_drives_obj(source_obj);
 
-    if (coop_lite_client_drives_obj(source_obj)) {
+    if (drives) {
         tig_net_local_suspend_begin();
         rc = anim_goal_move_near_tile_impl(source_obj, target_loc, range);
         tig_net_local_suspend_end();
-        return rc;
+    } else {
+        rc = anim_goal_move_near_tile_impl(source_obj, target_loc, range);
     }
-
-    return anim_goal_move_near_tile_impl(source_obj, target_loc, range);
+    coop_lite_client_move_attempt(source_obj, drives, rc);
+    return rc;
 }
 
 // 0x434400
@@ -14148,15 +14156,17 @@ static bool anim_goal_run_near_tile_impl(int64_t source_obj, int64_t target_loc,
 bool anim_goal_run_near_tile(int64_t source_obj, int64_t target_loc, int range)
 {
     bool rc;
+    bool drives = coop_lite_client_drives_obj(source_obj);
 
-    if (coop_lite_client_drives_obj(source_obj)) {
+    if (drives) {
         tig_net_local_suspend_begin();
         rc = anim_goal_run_near_tile_impl(source_obj, target_loc, range);
         tig_net_local_suspend_end();
-        return rc;
+    } else {
+        rc = anim_goal_run_near_tile_impl(source_obj, target_loc, range);
     }
-
-    return anim_goal_run_near_tile_impl(source_obj, target_loc, range);
+    coop_lite_client_move_attempt(source_obj, drives, rc);
+    return rc;
 }
 
 // 0x4346A0

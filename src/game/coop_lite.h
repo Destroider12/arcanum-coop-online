@@ -1523,6 +1523,9 @@ void coop_lite_terminate_name(char* name, size_t size);
  * is replicated with PC_POS.
  */
 bool coop_lite_client_drives_obj(int64_t obj);
+/* Client-only diag for 'can't move after dialog': log a rate-limited line
+   when a local move goal did not start (or was gated off the local path). */
+void coop_lite_client_move_attempt(int64_t obj, bool drives, bool started);
 bool coop_lite_client_drop_anim_pose(int64_t obj);
 /* PT76b: a coop client's cosmetic attack AG_ANIMATE (relayed swing) runs at
    the attacker's speed-scaled rate like the host's real attack, not the
