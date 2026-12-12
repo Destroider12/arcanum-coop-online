@@ -1583,6 +1583,8 @@ void coop_lite_test_set_map_wipe_path(const char* path); /* tests */
    it has one (Players\<oid>.bmp exists only on the machine that made it). */
 bool coop_lite_portrait_use_number(bool coop, int num, bool alt_file_found);
 /* PT54a: may a received base art id replace OBJ_F_AID? (critter art, changed) */
+/* pt443u F-art: a remote critter/monster art id the engine name tables can resolve. */
+bool coop_lite_remote_aid_safe(unsigned int aid);
 bool coop_lite_base_aid_accept(unsigned int aid, unsigned int have, bool aid_is_critter);
 /* PT40 */
 bool coop_lite_skill_use_valid(const PacketCoopSkillUse* pkt, int size);

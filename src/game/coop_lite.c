@@ -8939,7 +8939,8 @@ void coop_lite_handle_pc_pos(PacketCoopPcPos* pkt)
         if (!coop_lite_pc_pos_plausible(pkt->map, coop_lite_pose_map_key(map_current_map(), coop_map_gen),
                 location_dist(obj_field_int64_get(obj, OBJ_F_LOCATION), pkt->loc),
                 tig_art_type((tig_art_id_t)pkt->art_id),
-                tig_art_type(obj_field_int32_get(obj, OBJ_F_CURRENT_AID)))) {
+                tig_art_type(obj_field_int32_get(obj, OBJ_F_CURRENT_AID)))
+            || !coop_lite_remote_aid_safe(pkt->art_id) /* pt443u F-art */) {
             /* Refused: the next host pose for this PC goes out FORCE so the
                owner snaps back to where the host has it. */
             coop_diag.pc_drop_bad++;
@@ -17795,9 +17796,34 @@ bool coop_lite_door_pending_add(uint8_t (*set)[24], int* count, int max, const u
     return true;
 }
 
+/* pt443u F-art: name_resolve_path() turns a critter / monster art id into
+   a file name through fixed tables with no bound: body type (3 bits) ->
+   name_body_type_strs[5], weapon (4 bits) -> name_weapon_type_codes[15].
+   A client-chosen PC art id (PC_POS, PC_STATS base art) made the host read
+   past them (ASan global-buffer-overflow; a wild char* in a release build).
+   Safe: those fields inside the tables, anim a real one (<= EXPLODE). */
+bool coop_lite_remote_aid_safe(unsigned int aid)
+{
+    unsigned int type = aid >> 28;
+    unsigned int anim = (aid >> 6) & 0x1Fu;
+    unsigned int weapon = aid & 0xFu;
+
+    if (type != 2u /* TIG_ART_TYPE_CRITTER */ && type != 12u /* MONSTER */ && type != 13u /* UNIQUE_NPC */) {
+        return true; /* not a body: the PC paths below refuse other types anyway */
+    }
+    if (anim > 24u /* TIG_ART_ANIM_EXPLODE */ || weapon >= 15u /* TIG_ART_WEAPON_TYPE_COUNT */) {
+        return false;
+    }
+    if (type == 2u) {
+        return ((aid >> 24) & 7u) < 5u /* TIG_ART_CRITTER_BODY_TYPE_COUNT */
+            && ((aid >> 20) & 0xFu) < 9u; /* TIG_ART_ARMOR_TYPE_COUNT */
+    }
+    return true; /* monster armor is 3 bits (< 9); specie / unique npc go through mes_search */
+}
+
 bool coop_lite_base_aid_accept(unsigned int aid, unsigned int have, bool aid_is_critter)
 {
-    return aid != 0 && aid != 0xFFFFFFFFu && aid_is_critter && aid != have;
+    return aid != 0 && aid != 0xFFFFFFFFu && aid_is_critter && aid != have && coop_lite_remote_aid_safe(aid);
 }
 
 bool coop_lite_portrait_use_number(bool coop, int num, bool alt_file_found)

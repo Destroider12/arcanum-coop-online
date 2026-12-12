@@ -534,6 +534,18 @@ static int test_pt54(void)
     CHECK(!coop_lite_base_aid_accept(0x2000123u, 0x2000123u, true), "same art: no-op");
     CHECK(!coop_lite_base_aid_accept(0u, 5u, true) && !coop_lite_base_aid_accept(0xFFFFFFFFu, 5u, true), "none/invalid ignored");
     CHECK(!coop_lite_base_aid_accept(0x2000123u, 5u, false), "non-critter art refused");
+    /* pt443u F-art: engine name tables (body[5], weapon[15], anim <= EXPLODE, armor[9]) */
+    CHECK(coop_lite_remote_aid_safe(0x20000000u) && coop_lite_remote_aid_safe(0x24000000u)
+            && coop_lite_remote_aid_safe(0x2000000Eu) && coop_lite_remote_aid_safe(0x20000600u)
+            && coop_lite_remote_aid_safe(0x20800000u) && coop_lite_remote_aid_safe(0xC0000001u)
+            && coop_lite_remote_aid_safe(0x07000000u),
+        "real critter / monster art ids accepted");
+    CHECK(!coop_lite_remote_aid_safe(0x27000000u) && !coop_lite_remote_aid_safe(0x25000000u)
+            && !coop_lite_remote_aid_safe(0x2000000Fu) && !coop_lite_remote_aid_safe(0x20000640u)
+            && !coop_lite_remote_aid_safe(0x20900000u) && !coop_lite_remote_aid_safe(0xC000000Fu)
+            && !coop_lite_remote_aid_safe(0x2F801000u),
+        "out-of-table body / weapon / anim / armor refused");
+    CHECK(!coop_lite_base_aid_accept(0x27000000u, 0x20000000u, true), "base art with a bad body refused");
     return 0;
 }
 
