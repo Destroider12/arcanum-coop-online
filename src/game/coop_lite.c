@@ -210,6 +210,17 @@ static int64_t coop_lite_host_pc_obj(void)
 #undef max
 #endif
 #endif
+
+#ifndef COOP_LITE_TEST_STUBS
+/* pt443u F-oidstr: objid_id_to_str leaves the buffer untouched for an unknown
+   OID type (a wire OID can carry any); logging it then read stack garbage
+   (ASan stack-buffer-overflow in coop_lite_layout_refusal_log). */
+static void coop_oid_str(char* buffer, ObjectID oid)
+{
+    buffer[0] = '\0';
+    objid_id_to_str(buffer, oid);
+}
+#endif
 #include "coop_paths.h"
 
 static bool coop_lite_npc_is_merchant(int64_t npc_obj)
@@ -374,7 +385,7 @@ static bool coop_lite_export_local_character_impl(void)
     int before;
     bool ok;
 
-    objid_id_to_str(oidstr, obj_get_id(pc));
+    coop_oid_str(oidstr, obj_get_id(pc));
     snprintf(path, sizeof(path), "Players\\%s.coopchar", oidstr);
     before = obj_field_int32_get(pc, OBJ_F_CRITTER_INVENTORY_NUM);
     coop_lite_copy_portrait(pc, oidstr, 32, "");
@@ -3807,7 +3818,7 @@ void coop_lite_host_remove_left_pc(int slot, int64_t pc_obj)
         || obj_field_int32_get(pc_obj, OBJ_F_TYPE) != OBJ_TYPE_PC) {
         return;
     }
-    objid_id_to_str(oid_str, obj_get_id(pc_obj));
+    coop_oid_str(oid_str, obj_get_id(pc_obj));
     coop_lite_host_send_roster_entry(slot, pc_obj, false, -1);
     if (slot > 0 && slot < 8 && coop_slot_token_hash[slot] != 0) {
         ObjectID oid = obj_get_id(pc_obj);
@@ -3941,7 +3952,7 @@ static int64_t coop_lite_create_pc_with_oid(int proto, int64_t loc, ObjectID oid
     coop_lite_generate_start_inventory(obj);
     obj_field_int32_set(obj, OBJ_F_CRITTER_INVENTORY_SOURCE, 0);
 
-    objid_id_to_str(oid_str, obj_get_id(obj));
+    coop_oid_str(oid_str, obj_get_id(obj));
     tig_debug_printf("CoopLite: created PC %s proto=%d at x=%d y=%d flags=0x%x\n",
         oid_str, proto,
         (int)LOCATION_GET_X(loc), (int)LOCATION_GET_Y(loc),
@@ -4359,7 +4370,7 @@ static void coop_lite_pc_census(bool destroy_unbound)
             obj = sub_4A2B60(slot);
             if (obj == OBJ_HANDLE_NULL) {
                 if (slot < 8 && coop_slot_pc[slot].valid) {
-                    objid_id_to_str(oid_str, coop_slot_pc[slot].oid);
+                    coop_oid_str(oid_str, coop_slot_pc[slot].oid);
                     tig_debug_printf("CoopLite: PC census: slot=%d %s MISSING\n", slot, oid_str);
                     missing++;
                 }
@@ -4367,7 +4378,7 @@ static void coop_lite_pc_census(bool destroy_unbound)
             }
             count++;
             loc = obj_field_int64_get(obj, OBJ_F_LOCATION);
-            objid_id_to_str(oid_str, obj_get_id(obj));
+            coop_oid_str(oid_str, obj_get_id(obj));
             tig_debug_printf("CoopLite: PC census: %s @%d,%d slot=%d%s dist=%d proto=%d flags=0x%x build=%08x ST %d/%d%s\n",
                 oid_str,
                 (int)LOCATION_GET_X(loc), (int)LOCATION_GET_Y(loc),
@@ -4387,7 +4398,7 @@ static void coop_lite_pc_census(bool destroy_unbound)
             if (node->obj == local_pc || coop_lite_slot_of_obj(node->obj) >= 0) {
                 continue;
             }
-            objid_id_to_str(oid_str, obj_get_id(node->obj));
+            coop_oid_str(oid_str, obj_get_id(node->obj));
             tig_debug_printf("CoopLite: PC census: unbound PC %s nearby\n", oid_str);
             if (destroy_unbound && num_stale < 16) {
                 stale[num_stale++] = node->obj;
@@ -4396,7 +4407,7 @@ static void coop_lite_pc_census(bool destroy_unbound)
         object_list_destroy(&objects);
 
         for (i = 0; i < num_stale; i++) {
-            objid_id_to_str(oid_str, obj_get_id(stale[i]));
+            coop_oid_str(oid_str, obj_get_id(stale[i]));
             tig_debug_printf("CoopLite: destroying stale unbound PC %s\n", oid_str);
             object_destroy(stale[i]);
         }
@@ -5311,7 +5322,7 @@ static int64_t coop_lite_resolve_remote_pc(int slot, const ObjectID* oid, int64_
     multiplayer_unlock();
     if (obj != OBJ_HANDLE_NULL) {
         multiplayer_bind_slot_pc(slot, obj);
-        objid_id_to_str(oid_str, *oid);
+        coop_oid_str(oid_str, *oid);
         tig_debug_printf("CoopLite: re-created missing remote PC %s (slot %d)\n", oid_str, slot);
     }
     return obj;
@@ -5506,7 +5517,7 @@ static void coop_lite_dev_inven_dump(const char* tag, int64_t pc)
             continue;
         }
         object_examine(item, viewer != OBJ_HANDLE_NULL ? viewer : pc, name);
-        objid_id_to_str(oid_str, obj_get_id(item));
+        coop_oid_str(oid_str, obj_get_id(item));
         item_parent(item, &parent);
         tig_debug_printf("CoopLite: dev:   [%d] '%s' %s qty %d loc %d flags 0x%x item flags 0x%x parent %s\n",
             i, name, oid_str, coop_lite_is_stackable(item) ? coop_lite_stack_qty(item) : 1,
@@ -5858,7 +5869,7 @@ static void coop_lite_dev_items_log(int64_t pc, const char* step)
 
             n2[0] = '\0';
             object_examine(items[i], pc, n2);
-            objid_id_to_str(ids, id);
+            coop_oid_str(ids, id);
             tig_debug_printf("CoopLite: dev items:   %s @%d %s h=%llx flags=0x%x iflags=0x%x\n", n2, item_inventory_location_get(items[i]), ids,
                 (unsigned long long)items[i],
                 (unsigned int)obj_field_int32_get(items[i], OBJ_F_FLAGS), (unsigned int)obj_field_int32_get(items[i], OBJ_F_ITEM_FLAGS));
@@ -6001,7 +6012,7 @@ static void coop_lite_dev_export_tick(unsigned int now_ms)
     coop_lite_export_local_character();
     coop_lite_export_local_character();
 
-    objid_id_to_str(oidstr, obj_get_id(pc));
+    coop_oid_str(oidstr, obj_get_id(pc));
     snprintf(path, sizeof(path), "Players\\%s.coopchar", oidstr);
     stream = tig_file_fopen(path, "rb");
     if (stream != NULL) {
@@ -11940,7 +11951,7 @@ static void coop_lite_host_send_inven_batch(int slot, const int64_t* owners, int
                 if (coop_lite_env("ARCANUM_DEV_INVEN_TRACE") != NULL) {
                     char oid_str[40];
 
-                    objid_id_to_str(oid_str, obj_get_id(items[idx]));
+                    coop_oid_str(oid_str, obj_get_id(items[idx]));
                     tig_debug_printf("CoopLite: dev: inven sync slot %d: %s loc %d proto %d\n",
                         slot, oid_str, e->inventory_location, e->proto);
                 }
@@ -13936,7 +13947,7 @@ void coop_lite_handle_obj_blob(PacketCoopObjBlob* pkt)
         ObjectID oid;
 
         memcpy(&oid, pkt->oid, sizeof(oid));
-        objid_id_to_str(oid_str, oid);
+        coop_oid_str(oid_str, oid);
         tig_debug_printf("CoopLite: obj blob: %s '%s' %s loc %d->%d (%d bytes)\n",
             item != OBJ_HANDLE_NULL ? "loaded" : "rejected", name, oid_str, pkt->inventory_location,
             item != OBJ_HANDLE_NULL ? item_inventory_location_get(item) : -1, pkt->size);
@@ -14538,7 +14549,7 @@ static void coop_lite_client_apply_inven_batch(void)
 
                 logged[nlogged < 16 ? nlogged++ : 15] = key;
                 memcpy(&oid, coop_inv_owner[o].head.owner_oid, sizeof(oid));
-                objid_id_to_str(oid_str, oid);
+                coop_oid_str(oid_str, oid);
                 tig_debug_printf("CoopLite: inven sync: owner %s not here - its %d items skipped\n", oid_str,
                     coop_inv_owner[o].count);
             }
@@ -15275,7 +15286,7 @@ void coop_lite_handle_roster(PacketCoopRoster* pkt)
         return;
     }
     memcpy(&oid, pkt->oid, sizeof(oid));
-    objid_id_to_str(oid_str, oid);
+    coop_oid_str(oid_str, oid);
     if (!pkt->present) {
         obj = coop_lite_take_slot_pc(pkt->slot);
         coop_lite_unkeep_sector(pkt->slot);
@@ -16281,14 +16292,14 @@ static void coop_lite_host_world_ground_report(int slot, int64_t center, int key
         if (still) {
             continue;
         }
-        objid_id_to_str(oid_str, coop_world_prev_ground[slot][i]);
+        coop_oid_str(oid_str, coop_world_prev_ground[slot][i]);
         obj = obj_pool_perm_lookup(coop_world_prev_ground[slot][i]);
         if (obj == OBJ_HANDLE_NULL || (obj_field_int32_get(obj, OBJ_F_FLAGS) & OF_DESTROYED) != 0) {
             tig_debug_printf("CoopLite: ground item %s left the ground: destroyed\n", oid_str);
         } else if (item_parent(obj, &parent) && parent != OBJ_HANDLE_NULL) {
             int ps = coop_lite_slot_of_obj(parent);
 
-            objid_id_to_str(who_str, obj_get_id(parent));
+            coop_oid_str(who_str, obj_get_id(parent));
             tig_debug_printf("CoopLite: ground item %s left the ground: now carried by %s %s%s\n", oid_str,
                 obj_field_int32_get(parent, OBJ_F_TYPE) == OBJ_TYPE_NPC ? "NPC" : (ps >= 0 ? "PC" : "container"),
                 who_str, ps == 0 ? " (host PC)" : "");
@@ -16743,7 +16754,7 @@ static bool coop_world_host_emit(int slot, int key, int64_t pc, bool full, int* 
                 if (coop_lite_env("ARCANUM_COOP_WORLD_TRACE") != NULL) {
                     char oid_str[80];
 
-                    objid_id_to_str(oid_str, oid);
+                    coop_oid_str(oid_str, oid);
                     tig_debug_printf("CoopLite: world trace: host ground item %s at %d,%d (client PC %d,%d)\n",
                         oid_str, (int)LOCATION_GET_X(loc), (int)LOCATION_GET_Y(loc),
                         (int)LOCATION_GET_X(center), (int)LOCATION_GET_Y(center));
@@ -17282,7 +17293,7 @@ again:
             char oid_str[80];
             int64_t l = obj_field_int64_get(doomed[i], OBJ_F_LOCATION);
 
-            objid_id_to_str(oid_str, obj_get_id(doomed[i]));
+            coop_oid_str(oid_str, obj_get_id(doomed[i]));
             tig_debug_printf("CoopLite: world trace: prune %s at %d,%d\n", oid_str,
                 (int)LOCATION_GET_X(l), (int)LOCATION_GET_Y(l));
         }
@@ -17387,7 +17398,7 @@ void coop_lite_handle_world_state(PacketCoopWorldState* pkt)
                                obj_field_int64_get(pc, OBJ_F_LOCATION)) > 15) {
                         continue;
                     }
-                    objid_id_to_str(oid_str, obj_get_id(obj));
+                    coop_oid_str(oid_str, obj_get_id(obj));
                     if (type == OBJ_TYPE_PORTAL) {
                         tig_debug_printf("CoopLite: world trace: portal %s open=%d flags=0x%x\n", oid_str,
                             portal_is_open(obj), obj_field_int32_get(obj, OBJ_F_PORTAL_FLAGS));
@@ -17622,7 +17633,7 @@ static void coop_lite_dev_log_obj(const char* what, int64_t obj)
 {
     char oid_str[80];
 
-    objid_id_to_str(oid_str, obj_get_id(obj));
+    coop_oid_str(oid_str, obj_get_id(obj));
     tig_debug_printf("CoopLite: dev: world mutate: %s %s\n", what, oid_str);
 }
 
@@ -17787,7 +17798,7 @@ void coop_lite_client_queue_pickup(int64_t item)
         return;
     }
     oid = obj_get_id(item);
-    objid_id_to_str(oid_str, oid);
+    coop_oid_str(oid_str, oid);
     if (!coop_pickup_queue_push(&coop_pickup_q, (const uint8_t*)&oid,
             coop_lite_pose_map_key(map_current_map(), coop_map_gen))) {
         tig_debug_printf("CoopLite: pickup queue full, %s dropped\n", oid_str);
@@ -18968,7 +18979,7 @@ void coop_lite_host_object_destroyed(int64_t obj)
     depth = tig_net_local_suspend_pause();
     coop_middle_send_app_near(&pkt, sizeof(pkt), PACKET_COOP_DOOR_STATE, pkt.e.loc, 0); /* M5 */
     tig_net_local_suspend_resume(depth);
-    objid_id_to_str(oid_str, oid);
+    coop_oid_str(oid_str, oid);
     tig_debug_printf("CoopLite: object: %s (%s) destroyed on the host at %d,%d - sent to clients now (slot %d)\n",
         oid_str, kind == COOP_WORLD_PORTAL ? "door" : kind == COOP_WORLD_SCENERY ? "scenery" : "container",
         (int)location_get_x(pkt.e.loc), (int)location_get_y(pkt.e.loc), pkt.slot);
@@ -19000,7 +19011,7 @@ static void coop_lite_door_log(const uint8_t* oid, int64_t portal, int slot, con
     }
     coop_door_log_state[i] = state;
     memcpy(&id, oid, sizeof(id));
-    objid_id_to_str(oid_str, id);
+    coop_oid_str(oid_str, id);
     tig_debug_printf("CoopLite: door: %s open=%d locked=%d jammed=%d busted=%d from slot %d (%s)\n", oid_str,
         (state & 1u) != 0, (state & 2u) != 0, (state & 4u) != 0, (state & 8u) != 0, slot, side);
 }
@@ -19052,7 +19063,7 @@ static void coop_lite_host_door_flush_tick(unsigned int now_ms)
             }
             coop_middle_send_app_near(&pkt, sizeof(pkt), PACKET_COOP_DOOR_STATE, pkt.e.loc, 0); /* M5 */
             memcpy(&id, coop_door_pend[i], sizeof(id));
-            objid_id_to_str(oid_str, id);
+            coop_oid_str(oid_str, id);
             tig_debug_printf("CoopLite: object: %s (%s) destroyed on the host - sent to clients (slot %d)\n", oid_str,
                 pkt.e.kind == COOP_WORLD_PORTAL ? "door" : pkt.e.kind == COOP_WORLD_SCENERY ? "scenery" : "container",
                 pkt.slot);
@@ -19077,7 +19088,7 @@ static void coop_lite_host_door_flush_tick(unsigned int now_ms)
             coop_middle_send_app_near(&pkt, sizeof(pkt), PACKET_COOP_DOOR_STATE, pkt.e.loc, 0); /* M5 */
             if ((pkt.e.kind_flags & OSCF_BUSTED) != 0 || (flags & OF_OFF) != 0) {
                 memcpy(&id, coop_door_pend[i], sizeof(id));
-                objid_id_to_str(oid_str, id);
+                coop_oid_str(oid_str, id);
                 tig_debug_printf("CoopLite: object: scenery %s busted=%d off=%d hp dmg %d - sent to clients\n", oid_str,
                     (pkt.e.kind_flags & OSCF_BUSTED) != 0, (flags & OF_OFF) != 0, pkt.e.hp_damage);
             }
@@ -19183,7 +19194,7 @@ void coop_lite_handle_door_state(PacketCoopDoorState* pkt)
             return;
         }
         memcpy(&id, pkt->e.oid, sizeof(id));
-        objid_id_to_str(oid_str, id);
+        coop_oid_str(oid_str, id);
         multiplayer_lock();
         coop_lite_apply_begin();
         gsound_play_sfx_on_obj(sfx_misc_sound(portal, MISC_SOUND_DESTROYING), 1, portal);
@@ -19246,7 +19257,7 @@ void coop_lite_handle_door_use(PacketCoopDoorUse* pkt)
         return;
     }
     memcpy(&oid, pkt->oid, sizeof(oid));
-    objid_id_to_str(oid_str, oid);
+    coop_oid_str(oid_str, oid);
     if (object_dist(pc, portal) > 8) {
         tig_debug_printf("CoopLite: door: %s use from slot %d refused: %d tiles away\n", oid_str, slot,
             (int)object_dist(pc, portal));
@@ -19975,7 +19986,7 @@ static void coop_lite_host_dev_kill_client_tick(unsigned int now_ms)
         if (critter_is_dead(pc)) {
             continue;
         }
-        objid_id_to_str(oid_str, obj_get_id(pc));
+        coop_oid_str(oid_str, obj_get_id(pc));
         tig_debug_printf("CoopLite: dev: killing slot %d PC %s\n", slot, oid_str);
         critter_kill(pc);
     }
@@ -20119,7 +20130,7 @@ static void coop_lite_dev_list_ground_items(void)
         }
         name[0] = '\0';
         object_examine(node->obj, pc, name);
-        objid_id_to_str(oid_str, obj_get_id(node->obj));
+        coop_oid_str(oid_str, obj_get_id(node->obj));
         hit = coop_dev_probe_obj_hook != NULL && coop_dev_probe_obj_hook(node->obj, &x, &y);
         tig_debug_printf("CoopLite: dev items:   '%s' %s @%d,%d off %d,%d flags 0x%08x item flags 0x%08x aid 0x%08x %s (%d,%d)\n",
             name, oid_str, (int)LOCATION_GET_X(loc), (int)LOCATION_GET_Y(loc),
@@ -20467,7 +20478,7 @@ static bool coop_lite_dev_trigger_core(const char* cmd, const char* arg)
                     tig_net_local_suspend_end();
                     tig_debug_printf("CoopLite: dev npc-see: hid our copy\n");
                 }
-                objid_id_to_str(oid_str, obj_get_id(obj));
+                coop_oid_str(oid_str, obj_get_id(obj));
                 tig_debug_printf("CoopLite: dev npc-see: cow %s %d tiles, %s\n", oid_str,
                     (int)location_dist(obj_field_int64_get(obj, OBJ_F_LOCATION), obj_field_int64_get(pc, OBJ_F_LOCATION)),
                     (obj_field_int32_get(obj, OBJ_F_FLAGS) & OF_OFF) != 0 ? "OFF" : "shown");
@@ -20764,7 +20775,7 @@ static bool coop_lite_dev_trigger_core(const char* cmd, const char* arg)
                 if (item != OBJ_HANDLE_NULL) {
                     grab_oid = obj_get_id(item);
                 }
-                objid_id_to_str(oid_str, grab_oid);
+                coop_oid_str(oid_str, grab_oid);
                 tig_debug_printf("CoopLite: dev grab %s: %s on the ground at the host\n", arg, oid_str);
                 return true;
             }
@@ -20800,7 +20811,7 @@ static bool coop_lite_dev_trigger_core(const char* cmd, const char* arg)
                 ok = box != OBJ_HANDLE_NULL && item_transfer(item, box);
             }
         }
-        objid_id_to_str(oid_str, grab_oid);
+        coop_oid_str(oid_str, grab_oid);
         tig_debug_printf("CoopLite: dev %s: %s (item %s, oid type %d)\n", cmd, ok ? "done" : "failed",
             oid_str, grab_oid.type);
         return true;
@@ -20840,7 +20851,7 @@ static bool coop_lite_dev_trigger_core(const char* cmd, const char* arg)
         {
             char oid_str[40];
 
-            objid_id_to_str(oid_str, quiet_oid);
+            coop_oid_str(oid_str, quiet_oid);
             tig_debug_printf("CoopLite: dev %s: %s %s\n", cmd, oid_str, npc != OBJ_HANDLE_NULL ? "done" : "failed");
         }
         return true;
@@ -20992,7 +21003,7 @@ static bool coop_lite_dev_trigger_core(const char* cmd, const char* arg)
         {
             char oid_str[40];
 
-            objid_id_to_str(oid_str, obj_get_id(item));
+            coop_oid_str(oid_str, obj_get_id(item));
             tig_debug_printf("CoopLite: dev %s: '%s' %s: %s\n", cmd, iname, oid_str, ok ? "done" : "failed");
         }
         return true;
@@ -21390,7 +21401,7 @@ static void coop_lite_host_dev_gold_pile_tick(unsigned int now_ms)
             }
             pile = item_gold_create(37, loc);
             if (pile != OBJ_HANDLE_NULL) {
-                objid_id_to_str(oid_str, obj_get_id(pile));
+                coop_oid_str(oid_str, obj_get_id(pile));
                 tig_debug_printf("CoopLite: dev: gold pile of 37 %s at slot %d PC%s (host gold piles near it: %d)\n",
                     oid_str, slot, strchr(env, 'o') != NULL ? " +2 tiles" : "", coop_lite_dev_count_gold_piles(pc));
             }
@@ -23271,7 +23282,7 @@ static void coop_lite_layout_refusal_log(const uint8_t* oid24, int loc, const ch
         nseen = 128;
     }
     memcpy(&oid, oid24, sizeof(oid));
-    objid_id_to_str(oid_str, oid);
+    coop_oid_str(oid_str, oid);
     tig_debug_printf("CoopLite: inven: layout refused %s loc %d: %s\n", oid_str, loc, why);
 }
 
