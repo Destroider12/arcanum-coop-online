@@ -1173,6 +1173,15 @@ static int test_packet_hardening(void)
             fprintf(stderr, "craft accepted a negative schematic\n");
             return 1;
         }
+        /* pt443u F-schem: the host's stack int[3] parser */
+        if (!coop_lite_schematic_items_line_ok("1234") || !coop_lite_schematic_items_line_ok("12 34 56")
+            || !coop_lite_schematic_items_line_ok(" 12  34 ")
+            || coop_lite_schematic_items_line_ok("Error! Missing line 6 in rules\\schematic.mes")
+            || coop_lite_schematic_items_line_ok("1 2 3 4") || coop_lite_schematic_items_line_ok("")
+            || coop_lite_schematic_items_line_ok("   ") || coop_lite_schematic_items_line_ok(NULL)) {
+            fprintf(stderr, "schematic item line check wrong\n");
+            return 1;
+        }
         if (!coop_lite_fate_party_target(true, false, false, 0) /* host PC */
             || !coop_lite_fate_party_target(true, true, false, 2)
             || coop_lite_fate_party_target(true, false, false, 2) /* inactive slot */

@@ -1587,6 +1587,8 @@ bool coop_lite_base_aid_accept(unsigned int aid, unsigned int have, bool aid_is_
 /* PT40 */
 bool coop_lite_skill_use_valid(const PacketCoopSkillUse* pkt, int size);
 bool coop_lite_craft_valid(const PacketCoopCraft* pkt, int size);
+/* pt443u F-schem: a schematic.mes item line safe for schematic_ui_parse_items (1..3 words). */
+bool coop_lite_schematic_items_line_ok(const char* str);
 /* PT44 */
 #define COOP_SKILL_USE_ITEM 1000 /* PacketCoopSkillUse.skill: use item_oid on target_oid */
 /* PT44b: obj_deallocate unmaps an OID only if it still names this object. */

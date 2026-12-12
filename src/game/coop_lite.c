@@ -7,6 +7,7 @@
 
 #ifndef COOP_LITE_TEST_STUBS
 #include "game/area.h" /* PT78 */
+#include "game/mes.h" /* pt443u F-schem */
 #endif
 
 #include <stdio.h>
@@ -17819,6 +17820,35 @@ bool coop_lite_craft_valid(const PacketCoopCraft* pkt, int size)
         && pkt->schematic >= 0 && pkt->schematic < 100000;
 }
 
+/* pt443u F-schem: schematic_ui_parse_items() splits a rules/schematic.mes
+   line on spaces into an int[3] with no bound, and mes_get_msg() answers
+   a missing line with "Error! Missing line N in <path>" (6+ words). A
+   client-chosen schematic number therefore overflowed the host's stack.
+   A line is safe when it has 1..3 space-separated words and fits the
+   parser's MAX_STRING (2000) copy. */
+bool coop_lite_schematic_items_line_ok(const char* str)
+{
+    size_t i;
+    int words = 0;
+    bool in_word = false;
+
+    if (str == NULL) {
+        return false;
+    }
+    for (i = 0; str[i] != '\0'; i++) {
+        if (i >= 1999) {
+            return false;
+        }
+        if (str[i] == ' ') {
+            in_word = false;
+        } else if (!in_word) {
+            in_word = true;
+            words++;
+        }
+    }
+    return words >= 1 && words <= 3;
+}
+
 /* PT44: death writes hp damage 32000 (critter_kill / death path); floats
    showed that marker as "-31988"-style hits. Clamp to the hp pool. */
 /* PT79 (pure; tests): exact size, sane level and pools. */
@@ -19549,6 +19579,27 @@ bool coop_lite_client_craft_intent(int schematic)
     return true;
 }
 
+/* pt443u F-schem: all seven lines of the rule exist and the three item
+   lines are safe for schematic_ui_parse_items(). */
+static bool coop_lite_host_schematic_rule_ok(int schematic)
+{
+    mes_file_handle_t mes;
+    MesFileEntry entry;
+    bool ok = true;
+    int field;
+
+    if (schematic < 0 || schematic > 100000 - 7 || !mes_load("rules\\schematic.mes", &mes)) {
+        return false;
+    }
+    for (field = 0; field < 7 && ok; field++) {
+        entry.num = schematic + field;
+        ok = mes_search(mes, &entry)
+            && (field < 3 || field > 5 || coop_lite_schematic_items_line_ok(entry.str));
+    }
+    mes_unload(mes);
+    return ok;
+}
+
 void coop_lite_handle_craft(PacketCoopCraft* pkt)
 {
     int slot;
@@ -19568,6 +19619,10 @@ void coop_lite_handle_craft(PacketCoopCraft* pkt)
     pc = sub_4A2B60(slot);
     if (pc == OBJ_HANDLE_NULL || critter_is_dead(pc)) {
         return;
+    }
+    if (!coop_lite_host_schematic_rule_ok(pkt->schematic)) {
+        tig_debug_printf("CoopLite: slot %d craft: schematic %d is not a rule - refused\n", slot, pkt->schematic);
+        return; /* pt443u F-schem */
     }
     /* schematic_ui_process finds both ingredients in pc's pack and (PT40)
        checks the expertise; the product gets a host OID. */
