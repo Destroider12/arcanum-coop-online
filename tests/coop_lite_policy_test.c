@@ -258,8 +258,8 @@ static int run_client(void)
     slot = sub_529520();
     expect = coop_lite_follow_loc_for_slot(host_loc, slot);
 
-    g_teleport_calls = 0;
-    g_applied_map = -1;
+    /* The host's follow broadcast can arrive while the client still waits
+       for WELCOME (pumped above): keep what was applied, do not reset. */
     {
         int waits = 0;
         while (g_teleport_calls == 0 && waits < 5000) {
