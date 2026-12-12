@@ -1133,6 +1133,10 @@ bool coop_lite_client_want_ground_blob(const unsigned char oid[24], int64_t loc,
  * (0x08 / 0x10) are refused.
  */
 bool coop_lite_client_transfer_flags_allowed(unsigned int flags);
+/* Packet81 inventory_location from a client: -1 (any), a grid cell (0..959,
+   the biggest container), a wear slot or a hotkey slot. A negative cell made
+   item_inventory_slots_has_room_for / _slots_set index before the slots array. */
+bool coop_lite_client_transfer_loc_ok(int loc);
 /* PT39: a throw is resolved on the machine that owns the world. The host
    refuses the cursor pick-up (flag 0x04) of a thrown item, so a client's own
    throw would drop a copy on the ground while the item stays in its

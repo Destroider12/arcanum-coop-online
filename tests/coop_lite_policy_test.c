@@ -732,6 +732,17 @@ static int test_packet_hardening(void)
             fprintf(stderr, "unknown batch flag accepted\n");
             return 1;
         }
+        /* Packet81 location: a negative cell indexed before the slots array */
+        if (!coop_lite_client_transfer_loc_ok(-1) || !coop_lite_client_transfer_loc_ok(0)
+            || !coop_lite_client_transfer_loc_ok(119) || !coop_lite_client_transfer_loc_ok(959)
+            || !coop_lite_client_transfer_loc_ok(1000) || !coop_lite_client_transfer_loc_ok(1008)
+            || !coop_lite_client_transfer_loc_ok(2000) || !coop_lite_client_transfer_loc_ok(2009)
+            || coop_lite_client_transfer_loc_ok(-2) || coop_lite_client_transfer_loc_ok(-11)
+            || coop_lite_client_transfer_loc_ok(960) || coop_lite_client_transfer_loc_ok(1009)
+            || coop_lite_client_transfer_loc_ok(2010) || coop_lite_client_transfer_loc_ok(-2147483647 - 1)) {
+            fprintf(stderr, "transfer location check wrong\n");
+            return 1;
+        }
         if (!coop_lite_client_transfer_flags_allowed(0x01)
             || !coop_lite_client_transfer_flags_allowed(0x21)
             || !coop_lite_client_transfer_flags_allowed(0x02)

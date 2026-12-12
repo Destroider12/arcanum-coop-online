@@ -9498,6 +9498,11 @@ bool coop_lite_client_transfer_flags_allowed(unsigned int flags)
     return (flags & 0x01u) != 0 && (flags & ~0x21u) == 0;
 }
 
+bool coop_lite_client_transfer_loc_ok(int loc)
+{
+    return loc == -1 || (loc >= 0 && loc < 960) || (loc >= 1000 && loc <= 1008) || (loc >= 2000 && loc <= 2009);
+}
+
 bool coop_lite_throw_allowed(bool net_active, bool is_host, bool coop)
 {
     return !(net_active && !is_host && coop);
@@ -12592,6 +12597,11 @@ void coop_lite_host_handle_inven_transfer(struct Packet81* pkt)
     pc = sub_4A2B60(slot);
     if (pc == OBJ_HANDLE_NULL || obj_pool_perm_lookup(pkt->field_A0) != pc) {
         tig_debug_printf("CoopLite: inven: slot %d transfer for a PC it does not own\n", slot);
+        return;
+    }
+    if (!coop_lite_client_transfer_loc_ok(pkt->field_58)) {
+        tig_debug_printf("CoopLite: inven: slot %d transfer refused (bad location %d)\n", slot, pkt->field_58);
+        coop_lite_host_sync_slot_inven(slot);
         return;
     }
     if (critter_is_dead(pc)) {
