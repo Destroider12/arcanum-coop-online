@@ -15182,7 +15182,7 @@ void coop_lite_handle_roster(PacketCoopRoster* pkt)
     coop_slot_pc[pkt->slot].valid = true;
     coop_slot_pc[pkt->slot].oid = oid;
     coop_slot_pc[pkt->slot].proto = pkt->proto;
-    snprintf(coop_slot_pc[pkt->slot].name, sizeof(coop_slot_pc[pkt->slot].name), "%s", pkt->name);
+    snprintf(coop_slot_pc[pkt->slot].name, sizeof(coop_slot_pc[pkt->slot].name), "%.*s", (int)sizeof(pkt->name), pkt->name);
     tig_net_set_remote_slot_present(pkt->slot, true);
     if (!coop_lite_client_world_ready()) {
         /* Created on the first PC_POS once we are in the world. */
