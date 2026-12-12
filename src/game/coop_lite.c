@@ -12195,6 +12195,9 @@ void coop_lite_host_handle_item_op(int type, void* msg)
         if (was_on_ground || extra != OBJ_HANDLE_NULL) {
             coop_middle_take_begin(&mid_take, extra, item, pc, 0); /* Coop Middle */
         }
+        if (!coop_lite_client_transfer_loc_ok(pkt->inventory_location)) {
+            break; /* a negative cell indexes before the slots array */
+        }
         ok = item_transfer_ex(item, pc, pkt->inventory_location);
         break;
     }
