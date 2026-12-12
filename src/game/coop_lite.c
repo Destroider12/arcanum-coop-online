@@ -21585,6 +21585,9 @@ int coop_lite_travel_untold(int told_mask, int present_mask)
 
 bool coop_lite_party_ctrl_valid(const PacketCoopPartyCtrl* pkt, int size)
 {
+    if (pkt != NULL && pkt->op == COOP_CTRL_SPELL_END && (pkt->a < 0 || pkt->a >= COOP_MT_RUN_MAX)) {
+        return false; /* both ends index magictech_run_info[a] */
+    }
     return pkt != NULL && pkt->type == PACKET_COOP_PARTY_CTRL && size >= (int)sizeof(PacketCoopPartyCtrl)
         && ((pkt->op >= COOP_CTRL_TRAVEL_START && pkt->op <= COOP_CTRL_SPELL_END)
             || coop_middle_party_ctrl_valid(pkt)); /* Coop Middle: REST_ASK / REST_REFUSE / SLOT_STATUS */

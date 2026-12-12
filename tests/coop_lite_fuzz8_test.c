@@ -284,6 +284,18 @@ static void eight_players(void)
     for (slot = 1; slot < 8; slot++) {
         CHECK((0xFE & (1 << slot)) != 0);
     }
+    /* SPELL_END: a is an index into magictech_run_info[512] */
+    ctrl.op = COOP_CTRL_SPELL_END;
+    ctrl.a = 0;
+    CHECK(coop_lite_party_ctrl_valid(&ctrl, (int)sizeof(ctrl)));
+    ctrl.a = COOP_MT_RUN_MAX - 1;
+    CHECK(coop_lite_party_ctrl_valid(&ctrl, (int)sizeof(ctrl)));
+    ctrl.a = COOP_MT_RUN_MAX;
+    CHECK(!coop_lite_party_ctrl_valid(&ctrl, (int)sizeof(ctrl)));
+    ctrl.a = -1;
+    CHECK(!coop_lite_party_ctrl_valid(&ctrl, (int)sizeof(ctrl)));
+    ctrl.a = 0x7fffffff;
+    CHECK(!coop_lite_party_ctrl_valid(&ctrl, (int)sizeof(ctrl)));
     CHECK(coop_lite_travel_slot_ready(COOP_TRAVEL_READY, 100000));
     CHECK(coop_lite_travel_slot_ready(COOP_TRAVEL_IDLE, COOP_TRAVEL_RANGE));
     CHECK(!coop_lite_travel_slot_ready(COOP_TRAVEL_IDLE, COOP_TRAVEL_RANGE + 1));

@@ -515,6 +515,9 @@ COOP_STATIC_ASSERT(sizeof(PacketCoopCraft) == 0x08, "PacketCoopCraft size");
 #define COOP_CTRL_TRAVEL_END 2 /* host -> clients: close the notice */
 #define COOP_CTRL_TRAVEL_STATE 3 /* client -> host: a = COOP_TRAVEL_* */
 #define COOP_CTRL_SPELL_END 4 /* client -> host: a = host mt_id of own maintained spell */
+/* magictech_run_info holds 512 slots (magictech.c init); a network mt_id
+   outside [0, COOP_MT_RUN_MAX) would index past it. */
+#define COOP_MT_RUN_MAX 512
 #define COOP_TRAVEL_BUSY 0
 #define COOP_TRAVEL_IDLE 1
 #define COOP_TRAVEL_READY 2
