@@ -53,9 +53,12 @@ static bool filename_reserved_win(const char* name, size_t len)
     const char* dot = NULL;
     char stem[8];
 
+    /* pt442u: Windows maps "COM1.anything.ext" to the device too - the stem
+       ends at the FIRST dot (the last one let com1.x.dif through). */
     for (i = 0; i < len; i++) {
         if (name[i] == '.') {
             dot = name + i;
+            break;
         }
     }
     slen = dot != NULL ? (size_t)(dot - name) : len;

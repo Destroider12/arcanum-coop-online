@@ -1434,6 +1434,9 @@ static void test_m6_filenames(void)
     CHECK(!coop_subinst_filename_safe("com1.dif"));
     CHECK(!coop_subinst_filename_safe("lpt9.md"));
     CHECK(!coop_subinst_filename_safe("Com5.des"));
+    CHECK(!coop_subinst_filename_safe("com1.x.dif")); /* pt442u: Windows: the stem ends at the FIRST dot */
+    CHECK(!coop_subinst_filename_safe("CON.bak.md"));
+    CHECK(coop_subinst_filename_safe("conx.y.md"));
     CHECK(coop_subinst_filename_safe("console.md"));
     CHECK(coop_subinst_filename_safe("notcon.md"));
     memset(longname, 'a', sizeof(longname));
