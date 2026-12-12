@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <zlib.h>
+
 #include "game/coop_lite.h"
 #include "game/coop_middle.h"
 #include "game/coop_rules.h"
@@ -1447,6 +1449,48 @@ static void test_m6_filenames(void)
     CHECK(!coop_subinst_filename_safe(longname));
 }
 
+/* pt442u: a hand-made CMAP1 wire with two entries, so unpack's own
+   duplicate-name check stays covered now that pack refuses duplicates. */
+static size_t m6_wire_two(const char* n0, const char* n1, uint8_t* wire, size_t cap)
+{
+    uint8_t raw[128];
+    size_t pos = COOP_SUBINST_HDR;
+    const char* names2[2];
+    uLongf zlen;
+    uLong crc;
+    int i;
+
+    names2[0] = n0;
+    names2[1] = n1;
+    memset(raw, 0, sizeof(raw));
+    memcpy(raw, COOP_SUBINST_MAGIC, 4);
+    raw[4] = 7; /* map id 7 */
+    raw[8] = 2; /* two files */
+    for (i = 0; i < 2; i++) {
+        size_t nl = strlen(names2[i]);
+
+        raw[pos] = (uint8_t)nl;
+        pos += 2;
+        memcpy(raw + pos, names2[i], nl);
+        pos += nl;
+        raw[pos] = 1; /* one data byte */
+        pos += 4;
+        raw[pos++] = (uint8_t)('A' + i);
+    }
+    crc = crc32(0L, raw + COOP_SUBINST_HDR, (uInt)(pos - COOP_SUBINST_HDR));
+    raw[12] = (uint8_t)(crc & 0xFF);
+    raw[13] = (uint8_t)((crc >> 8) & 0xFF);
+    raw[14] = (uint8_t)((crc >> 16) & 0xFF);
+    raw[15] = (uint8_t)(crc >> 24);
+    zlen = (uLongf)(cap - 4);
+    if (compress2(wire + 4, &zlen, raw, (uLong)pos, 6) != Z_OK) {
+        return 0;
+    }
+    wire[0] = (uint8_t)pos;
+    wire[1] = wire[2] = wire[3] = 0;
+    return 4 + (size_t)zlen;
+}
+
 static int m6_roundtrip(int nfiles)
 {
     static uint8_t wire[COOP_SUBINST_MAX_WIRE];
@@ -1514,11 +1558,28 @@ static void test_m6_archive(void)
     in[1].data = body;
     in[1].len = sizeof(body);
     CHECK(coop_subinst_pack_buf(7u, in, 2, wire, sizeof(wire), &wire_len) == COOP_SUBINST_E_NAME);
-    in[1].name = "MOBILE.md"; /* duplicate, case-insensitive */
-    CHECK(coop_subinst_pack_buf(7u, in, 2, wire, sizeof(wire), &wire_len) != COOP_SUBINST_OK
-        || coop_subinst_unpack_buf(wire, wire_len, raw, sizeof(raw), &map_id, out, names, COOP_SUBINST_MAX_FILES,
-               &count)
-            != COOP_SUBINST_OK);
+    wire_len = m6_wire_two("mobile.md", "other.md", wire, sizeof(wire));
+    CHECK(wire_len > 0);
+    CHECK(coop_subinst_unpack_buf(wire, wire_len, raw, sizeof(raw), &map_id, out, names, COOP_SUBINST_MAX_FILES,
+              &count)
+        == COOP_SUBINST_OK);
+    wire_len = m6_wire_two("mobile.md", "MOBILE.md", wire, sizeof(wire));
+    CHECK(wire_len > 0);
+    CHECK(coop_subinst_unpack_buf(wire, wire_len, raw, sizeof(raw), &map_id, out, names, COOP_SUBINST_MAX_FILES,
+              &count)
+        == COOP_SUBINST_E_NAME);
+    in[1].name = "MOBILE.md"; /* duplicate, case-insensitive: refused by pack itself (pt442u) */
+    CHECK(coop_subinst_pack_buf(7u, in, 2, wire, sizeof(wire), &wire_len) == COOP_SUBINST_E_NAME);
+    wire_len = m6_wire_two("mobile.md", "other.md", wire, sizeof(wire));
+    CHECK(wire_len > 0);
+    CHECK(coop_subinst_unpack_buf(wire, wire_len, raw, sizeof(raw), &map_id, out, names, COOP_SUBINST_MAX_FILES,
+              &count)
+        == COOP_SUBINST_OK);
+    wire_len = m6_wire_two("mobile.md", "MOBILE.md", wire, sizeof(wire));
+    CHECK(wire_len > 0);
+    CHECK(coop_subinst_unpack_buf(wire, wire_len, raw, sizeof(raw), &map_id, out, names, COOP_SUBINST_MAX_FILES,
+              &count)
+        == COOP_SUBINST_E_NAME);
     CHECK(coop_subinst_pack_buf(7u, in, COOP_SUBINST_MAX_FILES + 1, wire, sizeof(wire), &wire_len)
         != COOP_SUBINST_OK);
 

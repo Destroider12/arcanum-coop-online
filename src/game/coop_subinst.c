@@ -164,6 +164,24 @@ int coop_subinst_pack_buf(uint32_t map_id, const CoopSubinstFile* files, int cou
             return COOP_SUBINST_E_LIMIT;
         }
     }
+    /* pt442u: the same case-insensitive duplicate rule as unpack, so the
+       sender learns here and not after the host refused the whole commit. */
+    for (i = 0; i < count; i++) {
+        int j;
+
+        for (j = i + 1; j < count; j++) {
+            const char* a = files[i].name;
+            const char* b = files[j].name;
+
+            while (*a != '\0' && *b != '\0' && lower(*a) == lower(*b)) {
+                a++;
+                b++;
+            }
+            if (*a == '\0' && *b == '\0') {
+                return COOP_SUBINST_E_NAME;
+            }
+        }
+    }
     raw = (uint8_t*)malloc(raw_len);
     if (raw == NULL) {
         return COOP_SUBINST_E_LIMIT;
