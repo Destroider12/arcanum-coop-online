@@ -2662,6 +2662,12 @@ int main(int argc, char** argv)
                     fprintf(stderr, "token parse whitespace\n");
                     return 1;
                 }
+                /* pt442u: a refused string leaves the token untouched. */
+                memset(tok, 0x5A, sizeof(tok));
+                if (coop_lite_token_parse_hex("0123", tok) || tok[0] != 0x5A || tok[1] != 0x5A) {
+                    fprintf(stderr, "token parse partial write\n");
+                    return 1;
+                }
             }
             /* PT83: idle critters (no effects, no light) keyframe slower. */
             if (coop_lite_fx_keyframe_ms(0, false) != COOP_FX_KEYFRAME_IDLE_MS

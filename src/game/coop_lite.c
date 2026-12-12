@@ -15534,6 +15534,7 @@ static CoopParked coop_parked[COOP_PARKED_MAX];
 
 bool coop_lite_token_parse_hex(const char* hex, unsigned char token[16])
 {
+    unsigned char tmp[16];
     int i;
 
     if (hex == NULL || token == NULL) {
@@ -15541,19 +15542,27 @@ bool coop_lite_token_parse_hex(const char* hex, unsigned char token[16])
     }
     for (i = 0; i < 16; i++) {
         unsigned int b;
-        unsigned char c0 = (unsigned char)hex[i * 2];
-        unsigned char c1 = (unsigned char)hex[i * 2 + 1];
+        unsigned char c0;
+        unsigned char c1;
 
-        /* Reject whitespace / non-hex so sscanf("%2x") cannot skip a gap
-           and shift the rest of the token. */
-        if (!isxdigit(c0) || !isxdigit(c1)) {
+        /* pt442u: read c1 only after c0 is known not to be the NUL (a short
+           string ended the buffer one byte later), and write the token only
+           when all 32 digits parsed (the header says "untouched on false").
+           Whitespace / non-hex is still refused so sscanf cannot skip a gap. */
+        c0 = (unsigned char)hex[i * 2];
+        if (!isxdigit(c0)) {
+            return false;
+        }
+        c1 = (unsigned char)hex[i * 2 + 1];
+        if (!isxdigit(c1)) {
             return false;
         }
         if (sscanf(hex + i * 2, "%2x", &b) != 1 || b > 255) {
             return false;
         }
-        token[i] = (unsigned char)b;
+        tmp[i] = (unsigned char)b;
     }
+    memcpy(token, tmp, sizeof(tmp));
     return true;
 }
 
