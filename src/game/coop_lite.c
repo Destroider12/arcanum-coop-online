@@ -8262,7 +8262,10 @@ static bool coop_move_issued_valid;
 #define COOP_MOVE_DIAG_MS 500u
 #define COOP_MOVE_STUCK_MS 1000u
 
-static void coop_lite_client_move_diag_log(int64_t pc, unsigned int now_ms)
+/* what: "refused" (the goal did not start), "not driven" (it started on the
+   non-client path, e.g. before the session is in), "stuck" (no step after
+   COOP_MOVE_STUCK_MS). */
+static void coop_lite_client_move_diag_log(int64_t pc, unsigned int now_ms, const char* what)
 {
     unsigned int flags = 0;
     int goal = -1;
@@ -8284,7 +8287,8 @@ static void coop_lite_client_move_diag_log(int64_t pc, unsigned int now_ms)
         dlg |= 2;
     }
     tig_debug_printf(
-        "CoopLite: move refused: depth=%d flat=%d noblock=%d goal=%d mplock=%d dlg=%d mode=%d authority=%d\n",
+        "CoopLite: move %s: depth=%d flat=%d noblock=%d goal=%d mplock=%d dlg=%d mode=%d authority=%d\n",
+        what,
         tig_net_local_suspend_depth(),
         (flags & OF_FLAT) != 0,
         (flags & OF_NO_BLOCK) != 0,
@@ -8317,7 +8321,7 @@ static void coop_lite_client_move_stuck_tick(unsigned int now_ms)
     if (!coop_lite_interval_elapsed(coop_move_issued_ms, now_ms, COOP_MOVE_STUCK_MS)) {
         return;
     }
-    coop_lite_client_move_diag_log(pc, now_ms);
+    coop_lite_client_move_diag_log(pc, now_ms, "stuck");
     coop_move_issued_valid = false;
 }
 
@@ -8376,7 +8380,7 @@ void coop_lite_client_move_attempt(int64_t obj, bool drives, bool started)
     if (drives && started) {
         return;
     }
-    coop_lite_client_move_diag_log(pc, now);
+    coop_lite_client_move_diag_log(pc, now, started ? "not driven" : "refused");
 #endif
 }
 
