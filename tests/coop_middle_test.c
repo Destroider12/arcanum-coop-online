@@ -1795,8 +1795,45 @@ static void test_m6_packets(void)
     d.val = -5;
     CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
     d.kind = COOP_SUBINST_DELTA_REP;
-    d.index = 4;
+    d.index = 1004;
     d.val = -1;
+    CHECK(coop_subinst_delta_valid(&d, sizeof(d)));
+    /* pt442u: quest / rumor / reputation / area indices address engine
+       tables (host heap overflow with the old 0..99999 ranges). */
+    d.index = 4; /* reputations[] is indexed num - 1000 */
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = COOP_SUBINST_REP_END;
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = COOP_SUBINST_REP_END - 1;
+    d.val = 1;
+    CHECK(coop_subinst_delta_valid(&d, sizeof(d)));
+    d.val = 0;
+    d.kind = COOP_SUBINST_DELTA_RUMOR;
+    d.index = 999;
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 1000;
+    CHECK(coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 2999;
+    CHECK(coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 3000;
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 3008; /* rumor_qstate[(r - 1000) / 8] has 251 bytes */
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.kind = COOP_SUBINST_DELTA_QUEST;
+    d.index = 1;
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 1000;
+    CHECK(coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 1999;
+    CHECK(coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 2000;
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.kind = COOP_SUBINST_DELTA_AREA;
+    d.index = COOP_SUBINST_AREA_END;
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 0;
+    CHECK(!coop_subinst_delta_valid(&d, sizeof(d)));
+    d.index = 1;
     CHECK(coop_subinst_delta_valid(&d, sizeof(d)));
     d.kind = COOP_SUBINST_DELTA_FATE;
     d.index = COOP_SUBINST_FATE_MAX;

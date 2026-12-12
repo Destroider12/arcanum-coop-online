@@ -893,13 +893,16 @@ bool coop_subinst_delta_valid(const PacketCoopSubinstDelta* pkt, int size)
     case COOP_SUBINST_DELTA_GV:
         return pkt->index >= 0 && pkt->index < COOP_SUBINST_GV_MAX;
     case COOP_SUBINST_DELTA_QUEST:
-        return pkt->index > 0 && pkt->index < 100000 && pkt->val >= 0 && pkt->val <= 16;
+        return pkt->index >= COOP_SUBINST_QUEST_FIRST && pkt->index < COOP_SUBINST_QUEST_END && pkt->val >= 0
+            && pkt->val <= 16;
     case COOP_SUBINST_DELTA_RUMOR:
-        return pkt->index >= 0 && pkt->index < 100000 && (pkt->val == 0 || pkt->val == 1);
+        return pkt->index >= COOP_SUBINST_RUMOR_FIRST && pkt->index < COOP_SUBINST_RUMOR_END
+            && (pkt->val == 0 || pkt->val == 1);
     case COOP_SUBINST_DELTA_REP:
-        return pkt->index >= 0 && pkt->index < 100000 && (pkt->val == 1 || pkt->val == -1);
+        return pkt->index >= COOP_SUBINST_REP_FIRST && pkt->index < COOP_SUBINST_REP_END
+            && (pkt->val == 1 || pkt->val == -1);
     case COOP_SUBINST_DELTA_AREA:
-        return pkt->index > 0 && pkt->index < 100000 && pkt->val == 0;
+        return pkt->index > 0 && pkt->index < COOP_SUBINST_AREA_END && pkt->val == 0;
     case COOP_SUBINST_DELTA_XP:
         return pkt->index == 0 && pkt->val > 0 && pkt->val <= COOP_SUBINST_XP_MAX;
     case COOP_SUBINST_DELTA_FATE:
@@ -1952,6 +1955,11 @@ void coop_subinst_handle_delta(PacketCoopSubinstDelta* pkt)
     if (pc == OBJ_HANDLE_NULL) {
         return;
     }
+    /* pt442u: defence in depth - the engine tables below (quest_gstate,
+       rumor_qstate, area_flags) have no bounds checks of their own. */
+    if (!coop_subinst_delta_valid(pkt, (int)sizeof(*pkt))) {
+        return;
+    }
     switch (pkt->kind) {
     case COOP_SUBINST_DELTA_GF:
         script_global_flag_set(pkt->index, pkt->val);
@@ -1977,7 +1985,9 @@ void coop_subinst_handle_delta(PacketCoopSubinstDelta* pkt)
         }
         break;
     case COOP_SUBINST_DELTA_AREA:
-        area_set_known(pc, pkt->index);
+        if (pkt->index < area_count()) { /* pt442u: area_flags[] has area_count() entries */
+            area_set_known(pc, pkt->index);
+        }
         break;
     case COOP_SUBINST_DELTA_XP:
         if (!critter_is_dead(pc)) {

@@ -313,6 +313,16 @@ typedef struct PacketCoopSubinstChunk {
 #define COOP_SUBINST_GV_MAX 2000
 #define COOP_SUBINST_XP_MAX 1000000
 #define COOP_SUBINST_FATE_MAX 16
+/* pt442u: the engine tables the DELTA indices address (quest.c MAX_QUEST,
+   rumor.h MAX_RUMORS, reputation.c MAX_REPUTATIONS; all numbered from 1000). The area count is only
+   known in the game (area_count()), checked again where the delta is applied. */
+#define COOP_SUBINST_QUEST_FIRST 1000
+#define COOP_SUBINST_QUEST_END 2000
+#define COOP_SUBINST_RUMOR_FIRST 1000
+#define COOP_SUBINST_RUMOR_END 3000
+#define COOP_SUBINST_REP_FIRST 1000 /* reputation.c MAX_REPUTATIONS, rep_num_to_idx(num) = num - 1000 */
+#define COOP_SUBINST_REP_END 2000
+#define COOP_SUBINST_AREA_END 2048
 
 typedef struct PacketCoopSubinstDelta {
     /* 0000 */ int type; /* PACKET_COOP_SUBINST_DELTA */
