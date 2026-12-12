@@ -4611,6 +4611,21 @@ static int64_t coop_lite_host_pc_from_bundle(int slot, int64_t loc, const Object
                 FREE(pname);
             }
         }
+        if (ok) {
+            /* pt443u F-pcid: race/gender/art/effects index engine tables. */
+            int n_eff = obj_arrayfield_length_get(pc, OBJ_F_CRITTER_EFFECTS_IDX);
+            int e;
+
+            ok = coop_lite_pc_race_gender_ok(stat_base_get(pc, STAT_RACE), stat_base_get(pc, STAT_GENDER))
+                && coop_lite_remote_aid_safe((unsigned int)obj_field_int32_get(pc, OBJ_F_AID))
+                && coop_lite_remote_aid_safe((unsigned int)obj_field_int32_get(pc, OBJ_F_CURRENT_AID));
+            for (e = 0; ok && e < n_eff; e++) {
+                ok = coop_lite_effect_id_ok(obj_arrayfield_uint32_get(pc, OBJ_F_CRITTER_EFFECTS_IDX, e));
+            }
+            if (!ok) {
+                tig_debug_printf("CoopLite: v2 offer: slot %d race/gender/art/effect out of range\n", slot);
+            }
+        }
         if (!ok) {
             tig_debug_printf("CoopLite: v2 offer: slot %d character implausible (level %d, xp %d)\n",
                 slot, stat_level_get(pc, STAT_LEVEL), stat_level_get(pc, STAT_EXPERIENCE_POINTS));
@@ -9402,6 +9417,23 @@ bool coop_char_rx_accept(CoopCharRx* rx, const PacketCoopCharChunk* pkt, int siz
     rx->got += pkt->len;
     rx->complete = rx->got == rx->total;
     return true;
+}
+
+bool coop_lite_pc_race_gender_ok(int race, int gender)
+{
+    /* Player races are human .. half-ogre (0..7): the reaction table has
+       8 PC columns; gender 0..1 (GENDER_COUNT). */
+    return race >= 0 && race <= 7 && (gender == 0 || gender == 1);
+}
+
+bool coop_lite_effect_id_ok(unsigned int effect)
+{
+    return effect < 400u; /* effect.c EFFECT_LIST_CAPACITY */
+}
+
+bool coop_lite_commit_copies_stat(int stat)
+{
+    return stat != 27 /* STAT_RACE */ && stat != 26 /* STAT_GENDER */;
 }
 
 bool coop_lite_char_plausible(int level, int xp, const int* base_stats, int num_stats,
@@ -24885,7 +24917,11 @@ static void coop_lite_host_pc_commit_build(int64_t pc, const uint8_t* blob, int 
     client_xp = stat_base_get(src, STAT_EXPERIENCE_POINTS);
     best_xp = coop_middle_commit_xp(host_xp, client_xp);
     tig_net_local_suspend_begin();
+    _Static_assert(STAT_RACE == 27 && STAT_GENDER == 26, "coop_lite_commit_copies_stat literals");
     for (i = 0; i < STAT_COUNT; i++) {
+        if (!coop_lite_commit_copies_stat(i)) {
+            continue; /* pt443u F-pcid: race/gender stay the host's */
+        }
         obj_arrayfield_int32_set(pc, OBJ_F_CRITTER_STAT_BASE_IDX, i,
             obj_arrayfield_int32_get(src, OBJ_F_CRITTER_STAT_BASE_IDX, i));
     }

@@ -1822,6 +1822,18 @@ static int test_char_rx(void)
         fprintf(stderr, "char plausible: normal characters refused\n");
         return 1;
     }
+    /* pt443u F-pcid */
+    if (!coop_lite_pc_race_gender_ok(0, 0) || !coop_lite_pc_race_gender_ok(7, 1)
+        || coop_lite_pc_race_gender_ok(8, 0) || coop_lite_pc_race_gender_ok(11, 0)
+        || coop_lite_pc_race_gender_ok(-1, 0) || coop_lite_pc_race_gender_ok(0, 2)
+        || coop_lite_pc_race_gender_ok(0, -1)
+        || !coop_lite_effect_id_ok(0) || !coop_lite_effect_id_ok(399)
+        || coop_lite_effect_id_ok(400) || coop_lite_effect_id_ok(0xFFFFFFFFu)
+        || coop_lite_commit_copies_stat(27) || coop_lite_commit_copies_stat(26)
+        || !coop_lite_commit_copies_stat(0) || !coop_lite_commit_copies_stat(17)) {
+        fprintf(stderr, "pc race/gender/effect bounds\n");
+        return 1;
+    }
     stats[3] = 99;
     if (coop_lite_char_plausible(1, 0, stats, 8, 400, 3)) {
         fprintf(stderr, "char plausible: stat 99\n");

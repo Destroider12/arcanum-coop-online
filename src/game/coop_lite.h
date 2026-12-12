@@ -896,6 +896,15 @@ void coop_char_rx_free(CoopCharRx* rx);
 /* Character sanity (anti-cheat-lite for friends' co-op). */
 bool coop_lite_char_plausible(int level, int xp, const int* base_stats, int num_stats,
     int gold, int num_items);
+/* pt443u F-pcid: engine tables indexed by a PC's race (race_names,
+   item_race_to_armor_size_tbl, reaction [npc][pc] with 8 PC races), gender
+   and effect ids (EFFECT_LIST_CAPACITY 400) have no bounds; a client's
+   bundle or commit blob must stay inside them. Pure. */
+bool coop_lite_pc_race_gender_ok(int race, int gender);
+bool coop_lite_effect_id_ok(unsigned int effect);
+/* false for base stats a solo-instance commit must not take from the
+   client (race, gender: fixed after character creation). */
+bool coop_lite_commit_copies_stat(int stat);
 void coop_lite_handle_char_chunk(PacketCoopCharChunk* pkt);
 
 /*
