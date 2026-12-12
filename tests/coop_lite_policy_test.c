@@ -1834,6 +1834,40 @@ static int test_char_rx(void)
         fprintf(stderr, "pc race/gender/effect bounds\n");
         return 1;
     }
+    {
+        unsigned int st[25];
+        int k;
+
+        for (k = 0; k < 25; k++) {
+            st[k] = k < 16 ? 5u : (k == 16 ? 0xFFFFFFFFu : 7u);
+        }
+        if (!coop_lite_spell_tech_ok(st, 25) || coop_lite_spell_tech_ok(st, 24)) {
+            fprintf(stderr, "spell tech: max build refused\n");
+            return 1;
+        }
+        st[16] = 15u;
+        if (!coop_lite_spell_tech_ok(st, 25)) {
+            fprintf(stderr, "spell tech: mastery 15 refused\n");
+            return 1;
+        }
+        st[16] = 16u;
+        if (coop_lite_spell_tech_ok(st, 25)) {
+            fprintf(stderr, "spell tech: mastery 16 accepted\n");
+            return 1;
+        }
+        st[16] = 0xFFFFFFFFu;
+        st[3] = 6u;
+        if (coop_lite_spell_tech_ok(st, 25)) {
+            fprintf(stderr, "spell tech: college level 6 accepted\n");
+            return 1;
+        }
+        st[3] = 0u;
+        st[20] = 200u;
+        if (coop_lite_spell_tech_ok(st, 25)) {
+            fprintf(stderr, "spell tech: degree 200 accepted\n");
+            return 1;
+        }
+    }
     stats[3] = 99;
     if (coop_lite_char_plausible(1, 0, stats, 8, 400, 3)) {
         fprintf(stderr, "char plausible: stat 99\n");

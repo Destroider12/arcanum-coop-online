@@ -4537,6 +4537,52 @@ static void coop_lite_bundle_rollback(int64_t* objs, int n, bool placed)
     }
 }
 
+/* pt443u F-pcid: fields of a client PC that index engine tables. */
+static bool coop_lite_pc_obj_spell_tech_ok(int64_t obj)
+{
+    unsigned int v[25];
+    int i;
+
+    for (i = 0; i < 25; i++) {
+        v[i] = obj_arrayfield_uint32_get(obj, OBJ_F_CRITTER_SPELL_TECH_IDX, i);
+    }
+    return coop_lite_spell_tech_ok(v, 25);
+}
+
+static bool coop_lite_bundle_pc_tables_ok(const uint8_t* blob, int size)
+{
+    uint8_t* tmp;
+    int64_t src = OBJ_HANDLE_NULL;
+    bool ok;
+    int n;
+    int i;
+
+    if (blob == NULL || size <= COOP_BLOB_OID_AT + 24) {
+        return false;
+    }
+    tmp = (uint8_t*)MALLOC((size_t)size);
+    if (tmp == NULL) {
+        return false;
+    }
+    memcpy(tmp, blob, (size_t)size);
+    memset(tmp + COOP_BLOB_OID_AT, 0, 24); /* as the commit build: no identity */
+    if (!obj_read_mem(tmp, &src) || src == OBJ_HANDLE_NULL) {
+        FREE(tmp);
+        return false;
+    }
+    ok = coop_lite_pc_race_gender_ok(stat_base_get(src, STAT_RACE), stat_base_get(src, STAT_GENDER))
+        && coop_lite_remote_aid_safe((unsigned int)obj_field_int32_get(src, OBJ_F_AID))
+        && coop_lite_remote_aid_safe((unsigned int)obj_field_int32_get(src, OBJ_F_CURRENT_AID))
+        && coop_lite_pc_obj_spell_tech_ok(src);
+    n = obj_arrayfield_length_get(src, OBJ_F_CRITTER_EFFECTS_IDX);
+    for (i = 0; ok && i < n; i++) {
+        ok = coop_lite_effect_id_ok(obj_arrayfield_uint32_get(src, OBJ_F_CRITTER_EFFECTS_IDX, i));
+    }
+    obj_deallocate(src);
+    FREE(tmp);
+    return ok;
+}
+
 static int64_t coop_lite_host_pc_from_bundle(int slot, int64_t loc, const ObjectID* want_oid)
 {
     CoopCharRx* rx = &coop_char_rx[slot];
@@ -4560,6 +4606,12 @@ static int64_t coop_lite_host_pc_from_bundle(int slot, int64_t loc, const Object
     for (i = 0; ok && i < blobs.n; i++) {
         ok = coop_lite_bundle_blob_ok(blobs.blob[i], i == 0, i == 0 ? want_oid : NULL)
             && coop_lite_obj_blob_bounded(blobs.blob[i], (int)blobs.size[i]);
+    }
+    if (ok && !coop_lite_bundle_pc_tables_ok(blobs.blob[0], (int)blobs.size[0])) {
+        /* pt443u F-pcid: checked on a throwaway copy, before the PC's art
+           is resolved by placing it in a sector. */
+        tig_debug_printf("CoopLite: v2 offer: slot %d race/gender/art/effect/spell-tech out of range\n", slot);
+        ok = false;
     }
     if (!ok) {
         tig_debug_printf("CoopLite: v2 offer: slot %d bundle refused (layout/objects)\n", slot);
@@ -4609,21 +4661,6 @@ static int64_t coop_lite_host_pc_from_bundle(int slot, int64_t loc, const Object
             }
             if (pname != NULL) {
                 FREE(pname);
-            }
-        }
-        if (ok) {
-            /* pt443u F-pcid: race/gender/art/effects index engine tables. */
-            int n_eff = obj_arrayfield_length_get(pc, OBJ_F_CRITTER_EFFECTS_IDX);
-            int e;
-
-            ok = coop_lite_pc_race_gender_ok(stat_base_get(pc, STAT_RACE), stat_base_get(pc, STAT_GENDER))
-                && coop_lite_remote_aid_safe((unsigned int)obj_field_int32_get(pc, OBJ_F_AID))
-                && coop_lite_remote_aid_safe((unsigned int)obj_field_int32_get(pc, OBJ_F_CURRENT_AID));
-            for (e = 0; ok && e < n_eff; e++) {
-                ok = coop_lite_effect_id_ok(obj_arrayfield_uint32_get(pc, OBJ_F_CRITTER_EFFECTS_IDX, e));
-            }
-            if (!ok) {
-                tig_debug_printf("CoopLite: v2 offer: slot %d race/gender/art/effect out of range\n", slot);
             }
         }
         if (!ok) {
@@ -9429,6 +9466,32 @@ bool coop_lite_pc_race_gender_ok(int race, int gender)
 bool coop_lite_effect_id_ok(unsigned int effect)
 {
     return effect < 400u; /* effect.c EFFECT_LIST_CAPACITY */
+}
+
+bool coop_lite_spell_tech_ok(const unsigned int* v, int n)
+{
+    int i;
+
+    /* 16 college levels (0..MAX_SPELL_LEVEL 5), the mastery college (-1 or
+       0..15), 8 tech degrees (0..DEGREE_DOCTORATE 7): spell and degree
+       tables are indexed by them. */
+    if (v == NULL || n != 25) {
+        return false;
+    }
+    for (i = 0; i < 16; i++) {
+        if (v[i] > 5u) {
+            return false;
+        }
+    }
+    if (v[16] != 0xFFFFFFFFu && v[16] >= 16u) {
+        return false;
+    }
+    for (i = 17; i < 25; i++) {
+        if (v[i] > 7u) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool coop_lite_commit_copies_stat(int stat)
@@ -24905,7 +24968,8 @@ static void coop_lite_host_pc_commit_build(int64_t pc, const uint8_t* blob, int 
         stats[i] = stat_base_get(src, STAT_STRENGTH + i);
     }
     if (!coop_lite_char_plausible(stat_level_get(src, STAT_LEVEL),
-            stat_level_get(src, STAT_EXPERIENCE_POINTS), stats, 8, 0, 0)) {
+            stat_level_get(src, STAT_EXPERIENCE_POINTS), stats, 8, 0, 0)
+        || !coop_lite_pc_obj_spell_tech_ok(src) /* pt443u F-pcid */) {
         tig_debug_printf("CoopLite: M8 reconcile: PC build refused (implausible stats)\n");
         obj_deallocate(src);
         FREE(tmp);

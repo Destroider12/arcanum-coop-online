@@ -902,6 +902,8 @@ bool coop_lite_char_plausible(int level, int xp, const int* base_stats, int num_
    bundle or commit blob must stay inside them. Pure. */
 bool coop_lite_pc_race_gender_ok(int race, int gender);
 bool coop_lite_effect_id_ok(unsigned int effect);
+/* OBJ_F_CRITTER_SPELL_TECH_IDX (25 values) inside the spell/degree tables. */
+bool coop_lite_spell_tech_ok(const unsigned int* v, int n);
 /* false for base stats a solo-instance commit must not take from the
    client (race, gender: fixed after character creation). */
 bool coop_lite_commit_copies_stat(int stat);
