@@ -1137,6 +1137,8 @@ bool coop_lite_client_transfer_flags_allowed(unsigned int flags);
    the biggest container), a wear slot or a hotkey slot. A negative cell made
    item_inventory_slots_has_room_for / _slots_set index before the slots array. */
 bool coop_lite_client_transfer_loc_ok(int loc);
+/* pt443u F-siloc: a location item_insert() may take for this owner (pack grid 120 / container 960, wear, hotkey). */
+bool coop_lite_pack_loc_ok(int loc, bool container);
 /* PT39: a throw is resolved on the machine that owns the world. The host
    refuses the cursor pick-up (flag 0x04) of a thrown item, so a client's own
    throw would drop a copy on the ground while the item stays in its

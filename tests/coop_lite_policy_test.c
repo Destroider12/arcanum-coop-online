@@ -743,6 +743,15 @@ static int test_packet_hardening(void)
             fprintf(stderr, "transfer location check wrong\n");
             return 1;
         }
+        /* pt443u F-siloc: locations item_insert may take as is (commit quantities, item blobs) */
+        if (!coop_lite_pack_loc_ok(0, false) || !coop_lite_pack_loc_ok(119, false) || !coop_lite_pack_loc_ok(959, true)
+            || !coop_lite_pack_loc_ok(1004, false) || !coop_lite_pack_loc_ok(2009, false)
+            || coop_lite_pack_loc_ok(120, false) || coop_lite_pack_loc_ok(965, false) || coop_lite_pack_loc_ok(960, true)
+            || coop_lite_pack_loc_ok(-1, false) || coop_lite_pack_loc_ok(1009, true) || coop_lite_pack_loc_ok(50000, false)
+            || coop_lite_pack_loc_ok(2010, false)) {
+            fprintf(stderr, "pack location check wrong\n");
+            return 1;
+        }
         if (!coop_lite_client_transfer_flags_allowed(0x01)
             || !coop_lite_client_transfer_flags_allowed(0x21)
             || !coop_lite_client_transfer_flags_allowed(0x02)

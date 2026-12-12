@@ -9505,6 +9505,16 @@ bool coop_lite_client_transfer_loc_ok(int loc)
     return loc == -1 || (loc >= 0 && loc < 960) || (loc >= 1000 && loc <= 1008) || (loc >= 2000 && loc <= 2009);
 }
 
+/* pt443u F-siloc: an inventory location item_insert() may take as is for
+   this owner: the pack grid (120 cells for a critter, 960 for a container),
+   a wear slot or a hotkey slot. item_inventory_slots_set() writes
+   slots + loc with no bound. */
+bool coop_lite_pack_loc_ok(int loc, bool container)
+{
+    return (loc >= 0 && loc < (container ? 960 : 120)) || (loc >= 1000 && loc <= 1008)
+        || (loc >= 2000 && loc <= 2009);
+}
+
 bool coop_lite_throw_allowed(bool net_active, bool is_host, bool coop)
 {
     return !(net_active && !is_host && coop);
@@ -24748,6 +24758,13 @@ static void coop_lite_item_place(int64_t item, int64_t owner, int loc)
 
     if (item_check_insert(item, owner, &free_loc) != ITEM_CANNOT_OK) {
         free_loc = -1;
+    }
+    if (!coop_lite_pack_loc_ok(loc, obj_field_int32_get(owner, OBJ_F_TYPE) == OBJ_TYPE_CONTAINER)) {
+        /* pt443u F-siloc: a client-sent location (solo-instance commit
+           quantities, item blobs). With a full pack it was inserted as is
+           and every later slot map wrote past its stack array. */
+        tig_debug_printf("CoopLite: item place: location %d refused - %d\n", loc, free_loc != -1 ? free_loc : 0);
+        loc = free_loc != -1 ? free_loc : 0;
     }
     if (IS_WEAR_INV_LOC(loc)) {
         if (item_wield_get(owner, loc) != OBJ_HANDLE_NULL && free_loc != -1) {
