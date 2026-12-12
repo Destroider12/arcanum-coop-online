@@ -298,11 +298,29 @@ static int test_policy(void)
     return 0;
 }
 
+/* pt443u: a rejoin replaces the client's PC (parked copy from the host)
+   after the journal snapshot was applied; the same snapshot must count as
+   not applied for the new PC, or the client keeps an empty journal until
+   the host's story changes (stress test: 3 of 10 reconnects). */
+static int test_rejoin_reapply(void)
+{
+    const int64_t pc_menu = 0x1111;
+    const int64_t pc_parked = 0x2222;
+
+    CHECK(!coop_story_snapshot_applied(false, 0u, 0, 0u, pc_menu), "nothing applied yet");
+    CHECK(coop_story_snapshot_applied(true, 0xC45A64E2u, pc_menu, 0xC45A64E2u, pc_menu), "same snapshot, same PC");
+    CHECK(!coop_story_snapshot_applied(true, 0xC45A64E2u, pc_menu, 0xC45A64E2u, pc_parked),
+        "same snapshot, PC replaced by the parked copy: apply again");
+    CHECK(!coop_story_snapshot_applied(true, 0xC45A64E2u, pc_menu, 0x12345678u, pc_menu), "new snapshot");
+    return 0;
+}
+
 int main(void)
 {
-    if (test_roundtrip() || test_decode_strict() || test_merge() || test_chunks() || test_policy()) {
+    if (test_roundtrip() || test_decode_strict() || test_merge() || test_chunks() || test_policy()
+        || test_rejoin_reapply()) {
         return 1;
     }
-    printf("PASS: coop story sync (codec, merge, chunks, policy)\n");
+    printf("PASS: coop story sync (codec, merge, chunks, policy, rejoin re-apply)\n");
     return 0;
 }

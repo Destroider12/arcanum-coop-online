@@ -1893,6 +1893,12 @@ bool coop_story_chunk_valid(const PacketCoopStorySync* pkt, int size);
 void coop_story_rx_reset(CoopStoryRx* rx);
 /* 1: snapshot complete (rx->blob / rx->total); 0: waiting; -1: bad chunk. */
 int coop_story_rx_add(CoopStoryRx* rx, const PacketCoopStorySync* pkt, int size);
+/* pt443u: a received snapshot counts as applied only while the local PC is
+   the object it was written into. A rejoin replaces the PC with the host's
+   parked copy (a new object without the merged journal), so the same
+   snapshot has to be applied again. */
+bool coop_story_snapshot_applied(bool applied_valid, unsigned int applied_sig, int64_t applied_pc, unsigned int sig,
+    int64_t local_pc);
 
 /* True on a co-op client outside the story-apply scope: quest / rumor /
    reputation writes are refused (the host owns them). */

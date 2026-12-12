@@ -3202,6 +3202,12 @@ void coop_story_rx_reset(CoopStoryRx* rx)
     memset(rx, 0, offsetof(CoopStoryRx, blob));
 }
 
+bool coop_story_snapshot_applied(bool applied_valid, unsigned int applied_sig, int64_t applied_pc, unsigned int sig,
+    int64_t local_pc)
+{
+    return applied_valid && applied_sig == sig && applied_pc == local_pc;
+}
+
 int coop_story_rx_add(CoopStoryRx* rx, const PacketCoopStorySync* pkt, int size)
 {
     unsigned int full;
@@ -10491,6 +10497,7 @@ static unsigned int coop_story_sent_ms[8];
 static int64_t coop_story_sent_pc[8];
 static bool coop_story_sent_valid[8];
 static unsigned int coop_story_applied_sig;
+static int64_t coop_story_applied_pc; /* pt443u: the PC the snapshot went into */
 static bool coop_story_applied_valid;
 static bool coop_story_pending;
 static unsigned int coop_story_client_ms;
@@ -10500,6 +10507,7 @@ static void coop_lite_story_reset(void)
     coop_story_rx_reset(&coop_story_rx);
     coop_story_pending = false;
     coop_story_applied_valid = false;
+    coop_story_applied_pc = OBJ_HANDLE_NULL;
     memset(coop_story_sent_valid, 0, sizeof(coop_story_sent_valid));
 }
 
@@ -10772,6 +10780,15 @@ static bool coop_story_apply_local(const CoopStory* s)
 
 static void coop_lite_client_story_tick(unsigned int now_ms)
 {
+    int64_t local_pc = player_get_local_pc_obj();
+
+    /* pt443u: the journal went into a PC that has since been replaced
+       (rejoin: the parked PC arrives after the snapshot); write it again. */
+    if (!coop_story_pending && coop_story_rx.complete && local_pc != OBJ_HANDLE_NULL
+        && !coop_story_snapshot_applied(coop_story_applied_valid, coop_story_applied_sig, coop_story_applied_pc,
+            coop_story_rx.sig, local_pc)) {
+        coop_story_pending = coop_story_applied_valid && coop_story_applied_sig == coop_story_rx.sig;
+    }
     if (!coop_story_pending || !coop_lite_interval_elapsed(coop_story_client_ms, now_ms, 250u)) {
         return;
     }
@@ -10780,7 +10797,8 @@ static void coop_lite_client_story_tick(unsigned int now_ms)
         coop_story_pending = false;
         return;
     }
-    if (coop_story_applied_valid && coop_story_rx.sig == coop_story_applied_sig) {
+    if (coop_story_snapshot_applied(coop_story_applied_valid, coop_story_applied_sig, coop_story_applied_pc,
+            coop_story_rx.sig, local_pc)) {
         coop_story_pending = false;
         return;
     }
@@ -10792,6 +10810,7 @@ static void coop_lite_client_story_tick(unsigned int now_ms)
     }
     if (coop_story_apply_local(&coop_story_host)) {
         coop_story_applied_sig = coop_story_rx.sig;
+        coop_story_applied_pc = local_pc;
         coop_story_applied_valid = true;
         coop_story_pending = false;
     }
