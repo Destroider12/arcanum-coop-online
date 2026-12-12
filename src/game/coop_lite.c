@@ -18249,13 +18249,24 @@ int coop_lite_critter_effects_size(int count)
 
 bool coop_lite_critter_effects_valid(const PacketCoopCritterEffects* pkt, int size)
 {
+    int i;
+
     if (pkt == NULL || pkt->type != PACKET_COOP_CRITTER_EFFECTS) {
         return false;
     }
     if (pkt->count < 0 || pkt->count > COOP_CRITTER_EFFECTS_MAX) {
         return false;
     }
-    return size == coop_lite_critter_effects_size(pkt->count);
+    if (size != coop_lite_critter_effects_size(pkt->count)) {
+        return false;
+    }
+    /* pt443u F-pcid (host->client): effect ids index the effect tables. */
+    for (i = 0; i < pkt->count; i++) {
+        if (!coop_lite_effect_id_ok(pkt->data[i])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 unsigned int coop_lite_critter_effects_sig(int count, const unsigned int* effects, const unsigned int* causes,

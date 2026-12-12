@@ -3035,6 +3035,17 @@ int main(int argc, char** argv)
             return 1;
         }
         pkt.count = 3;
+        pkt.data[1] = 400u; /* pt443u: past EFFECT_LIST_CAPACITY */
+        if (coop_lite_critter_effects_valid(&pkt, sz)) {
+            fprintf(stderr, "PT77z effect id 400 accepted\n");
+            return 1;
+        }
+        pkt.data[1] = 2u;
+        if (!coop_lite_critter_effects_valid(&pkt, sz)) {
+            fprintf(stderr, "PT77z effects packet rejected after restore\n");
+            return 1;
+        }
+        pkt.count = 3;
         pkt.type = PACKET_COOP_CHAT;
         if (coop_lite_critter_effects_valid(&pkt, sz)) {
             fprintf(stderr, "PT77z wrong type accepted\n");
