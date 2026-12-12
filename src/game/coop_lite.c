@@ -4549,7 +4549,7 @@ static bool coop_lite_pc_obj_spell_tech_ok(int64_t obj)
     return coop_lite_spell_tech_ok(v, 25);
 }
 
-static bool coop_lite_bundle_pc_tables_ok(const uint8_t* blob, int size)
+static bool coop_lite_bundle_pc_tables_ok(const uint8_t* blob, int size, int num_items)
 {
     uint8_t* tmp;
     int64_t src = OBJ_HANDLE_NULL;
@@ -4573,7 +4573,10 @@ static bool coop_lite_bundle_pc_tables_ok(const uint8_t* blob, int size)
     ok = coop_lite_pc_race_gender_ok(stat_base_get(src, STAT_RACE), stat_base_get(src, STAT_GENDER))
         && coop_lite_remote_aid_safe((unsigned int)obj_field_int32_get(src, OBJ_F_AID))
         && coop_lite_remote_aid_safe((unsigned int)obj_field_int32_get(src, OBJ_F_CURRENT_AID))
-        && coop_lite_pc_obj_spell_tech_ok(src);
+        && coop_lite_pc_obj_spell_tech_ok(src)
+        /* the engine walks INVENTORY_NUM entries of the list */
+        && obj_field_int32_get(src, OBJ_F_CRITTER_INVENTORY_NUM) == num_items
+        && obj_arrayfield_length_get(src, OBJ_F_CRITTER_INVENTORY_LIST_IDX) == num_items;
     n = obj_arrayfield_length_get(src, OBJ_F_CRITTER_EFFECTS_IDX);
     for (i = 0; ok && i < n; i++) {
         ok = coop_lite_effect_id_ok(obj_arrayfield_uint32_get(src, OBJ_F_CRITTER_EFFECTS_IDX, i));
@@ -4607,10 +4610,10 @@ static int64_t coop_lite_host_pc_from_bundle(int slot, int64_t loc, const Object
         ok = coop_lite_bundle_blob_ok(blobs.blob[i], i == 0, i == 0 ? want_oid : NULL)
             && coop_lite_obj_blob_bounded(blobs.blob[i], (int)blobs.size[i]);
     }
-    if (ok && !coop_lite_bundle_pc_tables_ok(blobs.blob[0], (int)blobs.size[0])) {
+    if (ok && !coop_lite_bundle_pc_tables_ok(blobs.blob[0], (int)blobs.size[0], blobs.n - 1)) {
         /* pt443u F-pcid: checked on a throwaway copy, before the PC's art
            is resolved by placing it in a sector. */
-        tig_debug_printf("CoopLite: v2 offer: slot %d race/gender/art/effect/spell-tech out of range\n", slot);
+        tig_debug_printf("CoopLite: v2 offer: slot %d race/gender/art/effect/spell-tech/item count out of range\n", slot);
         ok = false;
     }
     if (!ok) {
@@ -4625,6 +4628,17 @@ static int64_t coop_lite_host_pc_from_bundle(int slot, int64_t loc, const Object
     tig_net_local_suspend_begin();
     for (i = 1; ok && i < blobs.n; i++) {
         ok = obj_read_mem((uint8_t*)blobs.blob[i], &objs[i]) && objs[i] != OBJ_HANDLE_NULL;
+    }
+    for (i = 1; ok && i < blobs.n; i++) {
+        /* pt443u F-bitem: item_inventory_slots_set writes at the item's
+           location into a 960-int stack array; out-of-pack crashes the host
+           on the next insert into this PC. */
+        int iloc = obj_field_int32_get(objs[i], OBJ_F_ITEM_INV_LOCATION);
+
+        if (!coop_lite_pack_loc_ok(iloc, false)) {
+            tig_debug_printf("CoopLite: v2 offer: slot %d item %d at location %d refused\n", slot, i, iloc);
+            ok = false;
+        }
     }
     if (ok) {
         ok = sub_4420D0((uint8_t*)blobs.blob[0], &pc, loc) && pc != OBJ_HANDLE_NULL;
