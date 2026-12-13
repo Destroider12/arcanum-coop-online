@@ -1,4 +1,4 @@
-# Arcanum COOP & Arcanum Online (on Arcanum Community Edition)
+# Arcanum CO-OP & Arcanum Online (on Arcanum Community Edition)
 
 [Русская версия](README.ru.md) · [Design & dev log](docs/coop-lite.md) · [Coop Middle](docs/coop-middle.md) · [License](LICENSE.md)
 
@@ -8,7 +8,7 @@
 ## What this is
 
 - **arcanum-ce** ([alexbatalov/arcanum-ce](https://github.com/alexbatalov/arcanum-ce)) is an open-source reimplementation of the *Arcanum* engine by Alexander Batalov and contributors. This repository is a fork of it.
-- **Arcanum COOP & Arcanum Online** is a co-op mod built on top of it (default branch `coop-middle`). It lets **up to 8 players** play the regular single-player campaign together. One player hosts, and the host's game is the authority.
+- **Arcanum CO-OP & Arcanum Online** is a co-op mod built on top of it (default branch `coop-middle`). It lets **up to 8 players** play the regular single-player campaign together. One player hosts, and the host's game is the authority.
 
 **Goal:** play the whole single-player campaign (roughly 50–80 hours) together, with friends able to join a game in progress (late join) and to come back after a disconnect or crash (reconnect).
 
@@ -30,7 +30,7 @@ Without `-coop` the game runs as plain single-player arcanum-ce.
 
 Main code: `src/game/coop_lite.c/.h` (co-op game logic), `src/net/` (`tig_net.c`, transport backends `tig_net_enet.c` / `tig_net_steam.c`, `coop_upnp.c`), `src/crash_handler.c`, `tools/launcher/launcher.c`.
 
-## How Arcanum COOP works
+## How Arcanum CO-OP works
 
 ### Architecture
 
@@ -212,7 +212,7 @@ Not tested in play yet. Details, all `ARCANUM_COOP_RULES` keys and log lines are
 ## Installing and playing
 
 1. Install *Arcanum* (Steam or GOG, 1.0.7.4).
-2. Unzip the Arcanum COOP release (`arcanum-ce.exe`, `arcanum-coop-launcher.exe`) into the game folder, next to `arcanum1.dat`…`arcanum4.dat` and `modules/`. Every player needs **the same build**.
+2. Unzip the Arcanum CO-OP release (`arcanum-ce.exe`, `arcanum-coop-launcher.exe`) into the game folder, next to `arcanum1.dat`…`arcanum4.dat` and `modules/`. Every player needs **the same build**.
 3. Start `arcanum-coop-launcher.exe` and enter your name.
 4. **Host:** pick Host and a transport, use **Check port**, press **Start**, and load or start a game. Give friends your `ip:port` (Copy button) or your SteamID64. With Direct, the UDP port must be reachable (UPnP or a manual port forward). Behind CGNAT, use Steam.
 5. **Join:** pick Join, enter the host's address or SteamID64, and press **Start**. You can join while the host is already playing.
@@ -250,7 +250,7 @@ The full engineering log (every PT step, protocol changes and reviews) is in [do
 
 ## Credits
 
-- **Arcanum COOP code:** written with **Grok Bot**.
+- **Arcanum CO-OP code:** written with **Grok Bot**.
 - **Code review:** with the help of **Gemini Argon**, **DeepSeek 4.1** and **Qwen 3.8 Max**.
 - **Project author, lead and playtesting:** **Destroider12**.
 - **Base engine:** [arcanum-ce](https://github.com/alexbatalov/arcanum-ce) by **Alexander Batalov (alexbatalov)** and its contributors.
@@ -259,7 +259,7 @@ The full engineering log (every PT step, protocol changes and reviews) is in [do
 
 ## License
 
-arcanum-ce is distributed under the **Sustainable Use License 1.0** ([LICENSE.md](LICENSE.md)). It allows non-commercial use and free distribution only. The Arcanum COOP additions are released under **the same license**. This is a modified version of arcanum-ce, as the license's notice requirement asks. Third-party components keep their own licenses.
+arcanum-ce is distributed under the **Sustainable Use License 1.0** ([LICENSE.md](LICENSE.md)). It allows non-commercial use and free distribution only. The Arcanum CO-OP additions are released under **the same license**. This is a modified version of arcanum-ce, as the license's notice requirement asks. Third-party components keep their own licenses.
 
 ## Disclaimer
 

@@ -1,4 +1,4 @@
-# Arcanum COOP & Arcanum Online (на базе Arcanum Community Edition)
+# Arcanum CO-OP & Arcanum Online (на базе Arcanum Community Edition)
 
 [English version](README.md) · [Заметки по разработке](docs/coop-lite.md) · [Coop Middle](docs/coop-middle.md) · [Лицензия](LICENSE.md)
 
@@ -8,7 +8,7 @@
 ## Что это
 
 - **arcanum-ce** ([alexbatalov/arcanum-ce](https://github.com/alexbatalov/arcanum-ce)) — открытая реимплементация движка *Arcanum* от Александра Баталова и участников проекта. Этот репозиторий — форк arcanum-ce.
-- **Arcanum COOP & Arcanum Online** — кооперативный мод поверх него (ветка по умолчанию `coop-middle`). До **8 игроков** проходят обычную одиночную кампанию вместе. Один игрок — хост, и его игра главная.
+- **Arcanum CO-OP & Arcanum Online** — кооперативный мод поверх него (ветка по умолчанию `coop-middle`). До **8 игроков** проходят обычную одиночную кампанию вместе. Один игрок — хост, и его игра главная.
 
 **Цель:** пройти всю одиночную кампанию (примерно 50–80 часов) вместе. Друзья могут подключиться к уже идущей игре (late join) и вернуться после обрыва связи или вылета (reconnect).
 
@@ -30,7 +30,7 @@
 
 Основной код: `src/game/coop_lite.c/.h`, `src/net/` (`tig_net.c`, `tig_net_enet.c`, `tig_net_steam.c`, `coop_upnp.c`), `src/crash_handler.c`, `tools/launcher/launcher.c`.
 
-## Как устроен Arcanum COOP
+## Как устроен Arcanum CO-OP
 
 ### Архитектура
 
@@ -212,7 +212,7 @@ Coop Middle — следующая линия разработки поверх 
 ## Установка и игра
 
 1. Установите *Arcanum* (Steam или GOG, 1.0.7.4).
-2. Распакуйте релиз Arcanum COOP (`arcanum-ce.exe`, `arcanum-coop-launcher.exe`) в папку игры, рядом с `arcanum1.dat`…`arcanum4.dat` и `modules/`. У всех игроков должна быть **одна и та же сборка**.
+2. Распакуйте релиз Arcanum CO-OP (`arcanum-ce.exe`, `arcanum-coop-launcher.exe`) в папку игры, рядом с `arcanum1.dat`…`arcanum4.dat` и `modules/`. У всех игроков должна быть **одна и та же сборка**.
 3. Запустите `arcanum-coop-launcher.exe` и введите имя.
 4. **Хост:** выберите Host и транспорт, нажмите **Check port**, затем **Start**, загрузите или начните игру. Передайте друзьям `ip:порт` (кнопка Copy) или свой SteamID64. Для Direct UDP-порт должен быть доступен снаружи (UPnP или ручной проброс). За CGNAT используйте Steam.
 5. **Клиент:** выберите Join, введите адрес или SteamID64 хоста и нажмите **Start**. Подключаться можно, когда хост уже играет.
@@ -248,7 +248,7 @@ Coop Middle — следующая линия разработки поверх 
 
 ## Авторы
 
-- **Код Arcanum COOP:** написан с помощью **Grok Bot**.
+- **Код Arcanum CO-OP:** написан с помощью **Grok Bot**.
 - **Ревью кода:** при помощи **Gemini Argon**, **DeepSeek 4.1** и **Qwen 3.8 Max**.
 - **Автор проекта, руководство и плейтесты:** **Destroider12**.
 - **Базовый движок:** [arcanum-ce](https://github.com/alexbatalov/arcanum-ce), автор **Александр Баталов (alexbatalov)**, и участники проекта.
@@ -257,7 +257,7 @@ Coop Middle — следующая линия разработки поверх 
 
 ## Лицензия
 
-arcanum-ce распространяется под **Sustainable Use License 1.0** ([LICENSE.md](LICENSE.md)). Она разрешает только некоммерческое использование и бесплатное распространение. Дополнения Arcanum COOP выпускаются под **той же лицензией**. Это изменённая версия arcanum-ce, как того требует пункт лицензии об уведомлении. Сторонние компоненты сохраняют свои лицензии.
+arcanum-ce распространяется под **Sustainable Use License 1.0** ([LICENSE.md](LICENSE.md)). Она разрешает только некоммерческое использование и бесплатное распространение. Дополнения Arcanum CO-OP выпускаются под **той же лицензией**. Это изменённая версия arcanum-ce, как того требует пункт лицензии об уведомлении. Сторонние компоненты сохраняют свои лицензии.
 
 ## Отказ от ответственности
 
