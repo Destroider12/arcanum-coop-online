@@ -73,7 +73,7 @@ static bool fk_listen(int port, int max_peers, int channels)
 {
     (void)port;
     (void)max_peers;
-    CHECK(channels == 3, "three channels");
+    CHECK(channels == 4, "four channels");
     fk_open = true;
     return true;
 }

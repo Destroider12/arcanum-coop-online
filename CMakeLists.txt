@@ -344,6 +344,7 @@ set(SRCS
     "src/net_compat.h"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/net/coop_upnp.c"
     "src/net/coop_upnp.h"
@@ -395,6 +396,7 @@ add_executable(tig_net_loopback_test
     "src/game/coop_manifest.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
 )
 target_include_directories(tig_net_loopback_test PRIVATE
@@ -434,6 +436,7 @@ add_executable(coop_lite_policy_test
     "src/net/coop_upnp.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -460,6 +463,7 @@ add_executable(coop_middle_test
     "src/net/coop_upnp.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -493,6 +497,7 @@ add_executable(coop_story_test
     "tests/coop_story_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -517,6 +522,7 @@ add_executable(coop_dialog_test
     "tests/coop_dialog_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -550,6 +556,7 @@ add_executable(coop_lite_dialog_filter_test
     "tests/coop_lite_dialog_filter_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -575,6 +582,7 @@ add_executable(coop_lite_session_sync_test
     "tests/coop_lite_session_sync_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -599,6 +607,7 @@ add_executable(coop_lite_net_hardening_test
     "tests/coop_lite_net_hardening_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -627,6 +636,7 @@ add_executable(coop_lite_rx_fuzz_test
     "tests/coop_lite_rx_fuzz_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -655,6 +665,7 @@ add_executable(coop_lite_fuzz8_test
     "src/net/coop_upnp.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -682,6 +693,7 @@ add_executable(coop_lite_net8_test
     "tests/coop_lite_net8_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -706,6 +718,7 @@ add_executable(coop_lite_stress8_test
     "tests/coop_lite_stress8_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
     "src/game/coop_lite.c"
     "src/game/coop_rules.c"
@@ -798,6 +811,7 @@ add_executable(tig_net_transport_test
     "tests/tig_net_transport_test.c"
     "src/net/tig_net.c"
     "src/net/tig_net_enet.c"
+    "src/net/coop_net_adapt.c"
     "src/net/tig_net_steam.c"
 )
 target_include_directories(tig_net_transport_test PRIVATE
@@ -810,6 +824,11 @@ if(WIN32)
     target_link_libraries(tig_net_transport_test PRIVATE ws2_32 winmm)
 endif()
 add_test(NAME tig_net_transport COMMAND tig_net_transport_test)
+
+# Protocol 64: adaptive sync math (playout, pacing, traffic classes).
+add_executable(coop_net_adapt_test "tests/coop_net_adapt_test.c" "src/net/coop_net_adapt.c")
+target_include_directories(coop_net_adapt_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+add_test(NAME coop_net_adapt COMMAND coop_net_adapt_test)
 
 # PT58: co-op launcher (Win32 GUI, Windows builds only).
 if(WIN32)

@@ -1,6 +1,7 @@
 #include "game/coop_lite.h"
 #include "game/coop_middle.h" /* Coop Middle hooks */
 #include "game/coop_subinst.h" /* Coop Middle M6: solo instances */
+#include "net/coop_net_adapt.h" /* protocol 64: adaptive sync */
 #if defined(__SANITIZE_ADDRESS__)
 #include <sanitizer/lsan_interface.h> /* t412u: dev leak-check */
 #endif
@@ -1331,6 +1332,31 @@ typedef struct CoopDiag {
 static CoopDiag coop_diag;
 /* Client: remote PC pose rings, by slot (never the local PC). */
 static CoopInterpRing coop_interp[8];
+/* Protocol 64: per-slot jitter estimate for the remote PC playout. */
+static CoopNetPlayout coop_playout[8];
+/* Protocol 64: delay-based pacing of the PC_POS stream. */
+static CoopNetCc coop_pose_cc;
+static bool coop_pose_cc_init;
+
+/* PC_POS send interval: COOP_LITE_PC_POS_INTERVAL_MS, stretched by the
+   congestion controller while the link queues (adaptive sync only). */
+static unsigned int coop_lite_pose_interval(unsigned int now_ms)
+{
+    TigNetHudStats st;
+
+    if (!coop_net_adaptive_enabled()) {
+        return COOP_LITE_PC_POS_INTERVAL_MS;
+    }
+    if (!coop_pose_cc_init) {
+        coop_net_cc_reset(&coop_pose_cc, COOP_LITE_PC_POS_INTERVAL_MS, COOP_LITE_PC_POS_INTERVAL_MS * 4u);
+        coop_pose_cc_init = true;
+    }
+    if (tig_net_get_hud_stats(&st) && st.rtt_known && st.rtt_ms > 0) {
+        return coop_net_cc_update(&coop_pose_cc, now_ms, (uint32_t)st.rtt_ms,
+            (uint32_t)(st.loss_pct > 0 ? st.loss_pct : 0));
+    }
+    return coop_pose_cc.interval_ms;
+}
 /* Not cleared by session_reset: it fires after the session is gone. */
 static bool coop_host_left_menu_armed;
 static unsigned int coop_host_left_menu_ms;
@@ -1482,6 +1508,7 @@ void coop_lite_session_reset(void)
 
     for (i = 0; i < 8; i++) {
         coop_interp_reset(&coop_interp[i]);
+        coop_net_playout_reset(&coop_playout[i]);
     }
     coop_rejoin_pc_wanted = false;
     coop_rejoin_pc_ms = 0;
@@ -4112,6 +4139,7 @@ static void coop_lite_fill_pc_pos(PacketCoopPcPos* pkt, int slot, int64_t obj)
     pkt->blit_color = (unsigned int)obj_field_int32_get(obj, OBJ_F_BLIT_COLOR);
     pkt->blit_alpha = obj_field_int32_get(obj, OBJ_F_BLIT_ALPHA);
     pkt->blit_scale = obj_field_int32_get(obj, OBJ_F_BLIT_SCALE);
+    pkt->t_send = coop_obj_now_ms;
 }
 
 /* PT28 item 5: client side - take the host's look of a PC (spell flags,
@@ -8572,7 +8600,7 @@ void coop_lite_ping(unsigned int now_ms)
         coop_lite_frame_stats(now_ms, 0);
 
         /* Client: we drive our own PC — report its pose to the host. */
-        if (coop_lite_interval_elapsed(coop_last_pc_pos_ms, now_ms, COOP_LITE_PC_POS_INTERVAL_MS)) {
+        if (coop_lite_interval_elapsed(coop_last_pc_pos_ms, now_ms, coop_lite_pose_interval(now_ms))) {
             coop_last_pc_pos_ms = now_ms;
             obj = player_get_local_pc_obj();
             /* Not while a party teleport is in flight (review M2). */
@@ -8663,7 +8691,7 @@ void coop_lite_ping(unsigned int now_ms)
         coop_lite_frame_stats(now_ms, SDL_GetTicksNS() - t0);
     }
 
-    if (!coop_lite_interval_elapsed(coop_last_pc_pos_ms, now_ms, COOP_LITE_PC_POS_INTERVAL_MS)) {
+    if (!coop_lite_interval_elapsed(coop_last_pc_pos_ms, now_ms, coop_lite_pose_interval(now_ms))) {
         return;
     }
     coop_last_pc_pos_ms = now_ms;
@@ -9083,6 +9111,15 @@ void coop_lite_handle_pc_pos(PacketCoopPcPos* pkt)
         smp.art_id = pkt->art_id;
         smp.t_ms = coop_obj_now_ms;
         CoopInterpRing* ring = &coop_interp[pkt->slot];
+
+        if (coop_net_predict_enabled()) {
+            /* Protocol 64: the sample's time on the sender's timeline
+               (presentation only; the host's state is not touched). */
+            smp.t_ms = coop_net_playout_sample(&coop_playout[pkt->slot], pkt->t_send, coop_obj_now_ms);
+            if (ring->n > 0 && (int)(smp.t_ms - ring->s[ring->n - 1].t_ms) <= 0) {
+                smp.t_ms = ring->s[ring->n - 1].t_ms + 1u; /* the base estimate moved: keep order */
+            }
+        }
 
         /* PT28 item 4: a stand pose ends the move: snap to it now, no
            smooth tail behind the delay. */
@@ -13309,7 +13346,9 @@ static void coop_lite_client_interp_tick(unsigned int now_ms)
                 }
             }
         }
-        kind = coop_interp_pick(ring, now_ms - COOP_INTERP_DELAY_MS, &ia, &ib, &num, &den);
+        kind = coop_interp_pick(ring,
+            now_ms - (coop_net_predict_enabled() ? coop_net_playout_delay(&coop_playout[slot], now_ms) : COOP_INTERP_DELAY_MS),
+            &ia, &ib, &num, &den);
         if (kind == 0) {
             continue;
         }

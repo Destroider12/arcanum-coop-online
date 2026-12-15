@@ -7,6 +7,7 @@
 #include <stdarg.h>
 
 #include "net/tig_net_transport.h"
+#include "net/coop_net_adapt.h" /* protocol 64 */
 #ifdef ARCANUM_UPNP
 #include "net/coop_upnp.h" /* PT51 */
 #endif
@@ -30,7 +31,10 @@ void tig_debug_printf(const char* fmt, ...)
 /* Review M7: high-rate poses, unreliable+sequenced so a lost one never
    holds back events queued behind it on the reliable app channel. */
 #define TIG_NET_CHANNEL_POSE 2
-#define TIG_NET_NUM_CHANNELS 3
+/* Protocol 64: idempotent state snapshots (coop_net_traffic_class 1) on
+   their own reliable channel - a retransmit on APP no longer holds them. */
+#define TIG_NET_CHANNEL_STATE 3
+#define TIG_NET_NUM_CHANNELS 4
 
 #define TIG_NET_CTRL_WELCOME 1
 #define TIG_NET_CTRL_NAME 2
@@ -1269,7 +1273,18 @@ static void tig_net_send_raw_ex(void* data, int size, int client_id, bool all, b
         return;
     }
     /* Review M7: poses unreliable+sequenced on their own channel. */
-    sent = tp->send(peers, n, pose ? TIG_NET_CHANNEL_POSE : TIG_NET_CHANNEL_APP, data, (size_t)size, !pose);
+    {
+        int channel = TIG_NET_CHANNEL_APP;
+        int type;
+
+        memcpy(&type, data, sizeof(type));
+        if (pose) {
+            channel = TIG_NET_CHANNEL_POSE;
+        } else if (coop_net_adaptive_enabled() && coop_net_traffic_class(type) == 1) {
+            channel = TIG_NET_CHANNEL_STATE;
+        }
+        sent = tp->send(peers, n, channel, data, (size_t)size, !pose);
+    }
     if (sent > 0) {
         /* Batched: flushed once per frame in tig_net_pump (was per packet). */
         tig_net_send_pending_flush = true;

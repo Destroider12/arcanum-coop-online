@@ -9,7 +9,7 @@
  * Connection model (ISteamNetworkingMessages is connectionless): a small
  * control protocol on channel 7 - CONNECT (client, resent every 500 ms),
  * ACCEPT / FULL (host), BYE, PING (1/s). A peer silent for its timeout
- * (default 10 s) is disconnected. App channels 0..2 map 1:1; reliable sends
+ * (default 10 s) is disconnected. App channels 0..3 map 1:1; reliable sends
  * are ordered per channel like ENet's.
  */
 #include "net/tig_net_steam.h"
@@ -50,7 +50,7 @@ _Static_assert(offsetof(TigSteamCallbackMsg, param) == 8, "CallbackMsg_t.m_pubPa
 #define TNS_K_FULL 5
 #define TNS_MAX_PEERS 16
 #define TNS_MAX_EVENTS 64
-#define TNS_APP_CHANNELS 3
+#define TNS_APP_CHANNELS 4 /* protocol 64: + the state channel */
 
 typedef struct TnsCtrl {
     uint32_t magic;

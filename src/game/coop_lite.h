@@ -145,6 +145,12 @@ typedef struct PacketCoopPcPos {
     /* 0054 */ unsigned int blit_color; /* OBJ_F_BLIT_COLOR */
     /* 0058 */ int blit_alpha; /* OBJ_F_BLIT_ALPHA */
     /* 005C */ int blit_scale; /* OBJ_F_BLIT_SCALE */
+    /* Protocol 64: the sender's frame clock (ms) when the pose was taken.
+       Clients play remote poses out on the sender's timeline
+       (coop_net_playout_*), so network jitter no longer shows as uneven
+       steps. Presentation only. */
+    /* 0060 */ uint32_t t_send;
+    /* 0064 */ uint32_t reserved64;
 } PacketCoopPcPos;
 
 /* OBJ_F_FLAGS bits that are only how a PC looks (PT28 item 5). */
@@ -237,7 +243,7 @@ COOP_STATIC_ASSERT(offsetof(PacketCoopFollowHost, loc) == 0x08, "PacketCoopFollo
 COOP_STATIC_ASSERT(offsetof(PacketCoopCharOffer, has_oid) == 0x4C, "PacketCoopCharOffer layout");
 COOP_STATIC_ASSERT(offsetof(PacketCoopCharOffer, pc_oid) == 0x50, "PacketCoopCharOffer layout");
 COOP_STATIC_ASSERT(sizeof(PacketCoopCharOffer) == 0x78, "PacketCoopCharOffer size");
-COOP_STATIC_ASSERT(sizeof(PacketCoopPcPos) == 0x60, "PacketCoopPcPos size");
+COOP_STATIC_ASSERT(sizeof(PacketCoopPcPos) == 0x68, "PacketCoopPcPos size");
 COOP_STATIC_ASSERT(offsetof(PacketCoopPcPos, vis_flags) == 0x40, "PacketCoopPcPos layout");
 COOP_STATIC_ASSERT(offsetof(PacketCoopPcPos, map) == 0x38, "PacketCoopPcPos layout");
 COOP_STATIC_ASSERT(offsetof(PacketCoopPcPos, loc) == 0x20, "PacketCoopPcPos layout");
@@ -1805,8 +1811,8 @@ bool coop_lite_should_skip_independent_new_game(void);
  * COOP_INTERP_DELAY_MS late, lerped in screen space between adjacent tiles;
  * a longer step snaps.
  */
-#define COOP_INTERP_RING 6 /* PT31: 33 ms samples, 120 ms delay */
-#define COOP_INTERP_DELAY_MS 120u /* PT29: 2-3 PC_POS samples (50 ms) of jitter margin */
+#define COOP_INTERP_RING 16 /* protocol 64: adaptive delay up to 400 ms at 33 ms samples (was 6) */
+#define COOP_INTERP_DELAY_MS 120u /* PT29: 2-3 PC_POS samples (50 ms) of jitter margin; the fixed delay with ARCANUM_COOP_PREDICT=0 / ADAPTIVE=0 */
 
 typedef struct CoopInterpSample {
     int64_t loc;

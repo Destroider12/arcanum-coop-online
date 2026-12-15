@@ -1,5 +1,6 @@
 /* PT58: the ENet backend - the exact ENet calls tig_net made before. */
 #include "net/tig_net_transport.h"
+#include "net/coop_net_adapt.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +102,15 @@ static int tne_service(TigNetTEvent* ev, unsigned int timeout_ms)
     switch (e.type) {
     case ENET_EVENT_TYPE_CONNECT:
         ev->type = TIG_NET_TEV_CONNECT;
+        if (coop_net_adaptive_enabled() && e.peer != NULL) {
+            /* Protocol 64: ENet's packet throttle drops unreliable packets
+               whenever one RTT sample exceeds the last by 2 variances - on
+               a jittery link that is ~20 % of all poses with no congestion
+               at all. Our own delay-based controller paces the pose stream
+               (coop_net_cc_update); ENet keeps full rate here. */
+            e.peer->packetThrottleDeceleration = 0;
+            e.peer->packetThrottle = e.peer->packetThrottleLimit;
+        }
         break;
     case ENET_EVENT_TYPE_RECEIVE:
         ev->type = TIG_NET_TEV_RECEIVE;
