@@ -190,7 +190,9 @@ uint32_t coop_net_cc_update(CoopNetCc* cc, uint32_t now_ms, uint32_t srtt_ms, ui
     }
     cc->last_srtt = srtt_ms;
     q = srtt_ms - cc->min_rtt;
-    thr = 2u * cc->rttvar > 40u ? 2u * cc->rttvar : 40u;
+    /* A standing queue of 100 ms over the 10 s minimum (or 4 deviations
+       on a noisy link) is congestion; plain jitter is not. */
+    thr = 4u * cc->rttvar > 100u ? 4u * cc->rttvar : 100u;
     congested = q > thr || loss_pct > 8u;
     if (congested) {
         if (++cc->strikes >= 2) {

@@ -18,7 +18,7 @@
  * 2. Congestion control for the pose stream (replaces ENet's packet
  *    throttle, which drops unreliable packets on plain jitter): delay
  *    based AIMD on the send interval. q = srtt - min_rtt(10 s);
- *    congested when q > max(40, 2 * rttvar) ms twice in a row or loss
+ *    congested when q > max(100, 4 * rttvar) ms twice in a row or loss
  *    > 8 %: interval *= 1.5 (cap 133 ms); otherwise interval -= 4 ms per
  *    250 ms check, down to the base 33 ms.
  * 3. Traffic classes: idempotent state snapshots travel on their own

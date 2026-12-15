@@ -117,6 +117,16 @@ int main(void)
         iv = coop_net_cc_update(&cc, now, 100u + rnd(10u), 0u);
     }
     CHECK(iv == 33u, "steady link: base rate");
+    /* Plain jitter (srtt 160 +- 30) is not congestion. */
+    coop_net_cc_reset(&cc, 33u, 132u);
+    for (i = 0; i < 400; i++) {
+        iv = coop_net_cc_update(&cc, 20000u + (uint32_t)i * 50u, 130u + rnd(61u), 0u);
+    }
+    CHECK(iv == 33u, "jitter alone keeps the base rate");
+    coop_net_cc_reset(&cc, 33u, 132u);
+    for (i = 0; i < 100; i++) {
+        iv = coop_net_cc_update(&cc, 1000u + (uint32_t)i * 50u, 100u + rnd(10u), 0u);
+    }
     for (; now < 9000u; now += 50u) {
         iv = coop_net_cc_update(&cc, now, 100u + (now - 6000u) / 10u, 0u);
     }
