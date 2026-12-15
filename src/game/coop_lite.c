@@ -2692,7 +2692,7 @@ bool coop_lite_pc_pos_changed(const PacketCoopPcPos* prev, const PacketCoopPcPos
         || prev->offset_y != cur->offset_y
         || prev->art_id != cur->art_id
         || memcmp(&prev->vis_flags, &cur->vis_flags,
-               sizeof(*cur) - offsetof(PacketCoopPcPos, vis_flags)) != 0 /* PT28 */
+               offsetof(PacketCoopPcPos, t_send) - offsetof(PacketCoopPcPos, vis_flags)) != 0 /* PT28; not the protocol-64 clock */
         || memcmp(prev->oid, cur->oid, sizeof(prev->oid)) != 0;
 }
 
@@ -2739,6 +2739,36 @@ bool coop_interp_push(CoopInterpRing* ring, const CoopInterpSample* sample, int6
         ring->n--;
     }
     ring->s[ring->n++] = *sample;
+    return true;
+}
+
+bool coop_interp_insert(CoopInterpRing* ring, const CoopInterpSample* sample)
+{
+    int i;
+
+    if (ring->n < 2 || (int)(sample->t_ms - ring->s[0].t_ms) <= 0
+        || (int)(sample->t_ms - ring->s[ring->n - 1].t_ms) >= 0) {
+        return false; /* only a gap between two samples it already holds */
+    }
+    for (i = 1; i < ring->n; i++) {
+        if (ring->s[i].t_ms == sample->t_ms) {
+            return false;
+        }
+        if ((int)(ring->s[i].t_ms - sample->t_ms) > 0) {
+            break;
+        }
+    }
+    if (ring->n == COOP_INTERP_RING) {
+        if (i == 1) {
+            return false;
+        }
+        memmove(&ring->s[0], &ring->s[1], sizeof(ring->s[0]) * (size_t)(i - 1));
+        i--;
+        ring->n--;
+    }
+    memmove(&ring->s[i + 1], &ring->s[i], sizeof(ring->s[0]) * (size_t)(ring->n - i));
+    ring->s[i] = *sample;
+    ring->n++;
     return true;
 }
 
@@ -9073,6 +9103,27 @@ void coop_lite_handle_pc_pos(PacketCoopPcPos* pkt)
     if (pkt->slot >= 0 && pkt->slot < 8
         && !coop_lite_pose_order_accept(&coop_pose_rx[pkt->slot], pkt->epoch, pkt->seq,
             (pkt->flags & COOP_PC_POS_FORCE) != 0, false)) {
+        /* Protocol 64: poses travel unsequenced, so an older one of a
+           remote PC can arrive after a newer one. It can still fill its gap
+           in the playout ring (presentation only: no visual flags, no
+           correction, same epoch only). */
+        if (coop_net_predict_enabled() && (pkt->flags & COOP_PC_POS_FORCE) == 0
+            && obj != player_get_local_pc_obj() && pkt->epoch == coop_pose_rx[pkt->slot].epoch
+            && tig_art_id_anim_get((tig_art_id_t)pkt->art_id) != TIG_ART_ANIM_STAND) {
+            CoopInterpSample late;
+            CoopInterpRing* lring = &coop_interp[pkt->slot];
+
+            late.loc = pkt->loc;
+            late.offset_x = pkt->offset_x;
+            late.offset_y = pkt->offset_y;
+            late.art_id = pkt->art_id;
+            late.t_ms = coop_net_playout_sample(&coop_playout[pkt->slot], pkt->t_send, coop_obj_now_ms);
+            if (lring->n > 0 && location_dist(lring->s[lring->n - 1].loc, pkt->loc) <= 1) {
+                multiplayer_lock();
+                (void)coop_interp_insert(lring, &late);
+                multiplayer_unlock();
+            }
+        }
         return;
     }
     if (obj == player_get_local_pc_obj() && (pkt->flags & COOP_PC_POS_FORCE) != 0) {

@@ -163,6 +163,30 @@ static int tne_send(TigNetTPeer* const* peers, int count, int channel, const voi
     return sent;
 }
 
+static int tne_send_unordered(TigNetTPeer* const* peers, int count, int channel, const void* data, size_t size)
+{
+    ENetPacket* packet;
+    int i;
+    int sent = 0;
+
+    if (tne_host == NULL || count <= 0) {
+        return 0;
+    }
+    packet = enet_packet_create(data, size, ENET_PACKET_FLAG_UNSEQUENCED);
+    if (packet == NULL) {
+        return 0;
+    }
+    for (i = 0; i < count; i++) {
+        if (peers[i] != NULL && enet_peer_send((ENetPeer*)peers[i], (enet_uint8)channel, packet) == 0) {
+            sent++;
+        }
+    }
+    if (packet->referenceCount == 0) {
+        enet_packet_destroy(packet);
+    }
+    return sent;
+}
+
 static void tne_flush(void)
 {
     if (tne_host != NULL) {
@@ -269,6 +293,7 @@ static const TigNetTransport tne_transport = {
     tne_describe_peer,
     tne_local_id,
     tne_peer_stats,
+    tne_send_unordered,
 };
 
 const TigNetTransport* tig_net_transport_enet(void)

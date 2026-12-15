@@ -68,6 +68,10 @@ typedef struct TigNetTransport {
     /* Coop Middle M2 (optional, NULL = unknown): RTT and loss of a peer for
        the F9 net HUD. */
     bool (*peer_stats)(TigNetTPeer* peer, unsigned int* rtt_ms, unsigned int* loss_pct);
+    /* Protocol 64 (optional, NULL = send unreliable as usual): unreliable
+       and NOT sequenced - a late datagram is delivered, not dropped; the
+       receiver orders by its own timestamps (remote PC playout). */
+    int (*send_unordered)(TigNetTPeer* const* peers, int count, int channel, const void* data, size_t size);
 } TigNetTransport;
 
 const TigNetTransport* tig_net_transport_enet(void);

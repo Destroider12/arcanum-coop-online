@@ -1831,6 +1831,10 @@ void coop_interp_reset(CoopInterpRing* ring);
 /* false: snap now (first sample, or a step over 1 tile); the ring then
    holds only this sample. Repeats of the newest pose are ignored. */
 bool coop_interp_push(CoopInterpRing* ring, const CoopInterpSample* sample, int64_t step_tiles);
+/* Protocol 64: a pose that arrived out of order (older seq) goes into the
+   gap between the two held samples around its t_ms; false = not held
+   (outside the ring's span, a duplicate time, or no room). */
+bool coop_interp_insert(CoopInterpRing* ring, const CoopInterpSample* sample);
 /* For render time rt: 0 nothing, 1 show sample *ia, 2 lerp *ia -> *ib by
    num/den. */
 int coop_interp_pick(const CoopInterpRing* ring, unsigned int rt, int* ia, int* ib,

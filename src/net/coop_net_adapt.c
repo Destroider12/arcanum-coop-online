@@ -219,6 +219,9 @@ int coop_net_traffic_class(int type)
     case 165: /* PACKET_COOP_AREA_KNOWN: known-area set, merged as a union */
     case 166: /* PACKET_COOP_NPC_STATS: whole build of one follower */
         return 1;
+    case 132: /* PACKET_COOP_PC_POS (unreliable ones): unsequenced, the
+                 receiver orders by seq / t_send */
+        return 2;
     default:
         return 0;
     }

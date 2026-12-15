@@ -2047,6 +2047,32 @@ static int test_interp(void)
         fprintf(stderr, "interp: keyframe repeat changed the ring\n");
         return 1;
     }
+    /* Protocol 64: a late (out-of-order) pose fills its gap, in time order;
+       outside the held span or a duplicate time it is not taken. */
+    {
+        CoopInterpRing late = ring;
+        CoopInterpSample m = b;
+
+        m.t_ms = 1075;
+        if (!coop_interp_insert(&late, &m) || late.n != 4 || late.s[2].t_ms != 1075 || late.s[3].t_ms != 1100) {
+            fprintf(stderr, "interp: late pose not inserted in order\n");
+            return 1;
+        }
+        if (coop_interp_insert(&late, &m)) {
+            fprintf(stderr, "interp: duplicate time inserted\n");
+            return 1;
+        }
+        m.t_ms = 990;
+        if (coop_interp_insert(&late, &m) || late.n != 4) {
+            fprintf(stderr, "interp: pose older than the ring inserted\n");
+            return 1;
+        }
+        m.t_ms = 1200;
+        if (coop_interp_insert(&late, &m) || late.n != 4) {
+            fprintf(stderr, "interp: newer pose must go through push, not insert\n");
+            return 1;
+        }
+    }
     /* PT32: motion resumes after a long stand: the stale ring is dropped. */
     {
         CoopInterpRing stale = ring;

@@ -139,7 +139,8 @@ int main(void)
     CHECK(coop_net_traffic_class(PACKET_COOP_NPC_STATS) == 1, "npc stats = state");
     CHECK(coop_net_traffic_class(PACKET_COOP_PC_STATS) == 0, "pc stats = event");
     CHECK(coop_net_traffic_class(PACKET_COOP_SESSION_SYNC) == 0, "session = event");
-    CHECK(coop_net_traffic_class(PACKET_COOP_PC_POS) == 0, "pose not on the state channel");
+    CHECK(coop_net_traffic_class(PACKET_COOP_PC_POS) == 2, "pose: unsequenced class");
+    CHECK(coop_net_traffic_class(PACKET_COOP_NPC_POS) == 0, "NPC poses stay sequenced (no seq guard)");
 
     /* Kill switches. */
     coop_net_adapt_force(0, 1);

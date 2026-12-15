@@ -1238,7 +1238,7 @@ static void tig_net_send_raw_ex(void* data, int size, int client_id, bool all, b
     TigNetTPeer* peers[TIG_NET_MAX_PLAYERS];
     int n = 0;
     int i;
-    int sent;
+    int sent = 0;
 
     if (!tig_net_is_active() || data == NULL || size <= 0 || size > TIG_NET_MAX_PACKET || !enet_host_open()) {
         return;
@@ -1278,12 +1278,18 @@ static void tig_net_send_raw_ex(void* data, int size, int client_id, bool all, b
         int type;
 
         memcpy(&type, data, sizeof(type));
-        if (pose) {
+        if (pose && coop_net_adaptive_enabled() && coop_net_traffic_class(type) == 2
+            && tp->send_unordered != NULL) {
+            sent = tp->send_unordered(peers, n, TIG_NET_CHANNEL_POSE, data, (size_t)size);
+            channel = -1;
+        } else if (pose) {
             channel = TIG_NET_CHANNEL_POSE;
         } else if (coop_net_adaptive_enabled() && coop_net_traffic_class(type) == 1) {
             channel = TIG_NET_CHANNEL_STATE;
         }
-        sent = tp->send(peers, n, channel, data, (size_t)size, !pose);
+        if (channel >= 0) {
+            sent = tp->send(peers, n, channel, data, (size_t)size, !pose);
+        }
     }
     if (sent > 0) {
         /* Batched: flushed once per frame in tig_net_pump (was per packet). */

@@ -91,7 +91,8 @@ void coop_net_cc_reset(CoopNetCc* cc, uint32_t base_ms, uint32_t max_ms);
 uint32_t coop_net_cc_update(CoopNetCc* cc, uint32_t now_ms, uint32_t srtt_ms, uint32_t loss_pct);
 
 /* Traffic class of an app packet type: 0 = event (in-order reliable app
-   channel), 1 = state snapshot (own reliable channel). */
+   channel), 1 = state snapshot (own reliable channel), 2 = pose sent
+   unreliable AND unsequenced (PC_POS; reliable FORCE copies stay events). */
 int coop_net_traffic_class(int type);
 
 bool coop_net_adaptive_enabled(void);
