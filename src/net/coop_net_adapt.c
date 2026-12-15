@@ -112,6 +112,11 @@ uint32_t coop_net_playout_sample(CoopNetPlayout* p, uint32_t send_ms, uint32_t a
     if (p->n < 1000000u) {
         p->n++;
     }
+    p->hist[p->hist_pos] = (uint16_t)(e > 65535 ? 65535 : e);
+    p->hist_pos = (p->hist_pos + 1u) % COOP_NET_PLAYOUT_HIST;
+    if (p->hist_n < COOP_NET_PLAYOUT_HIST) {
+        p->hist_n++;
+    }
     if ((int32_t)(send_ms - p->last_send_ms) > 0) {
         p->last_send_ms = send_ms;
     }
@@ -125,11 +130,34 @@ uint32_t coop_net_playout_map(const CoopNetPlayout* p, uint32_t send_ms)
 
 uint32_t coop_net_playout_target(const CoopNetPlayout* p)
 {
-    if (!p->have || p->n < 8u) {
+    uint16_t v[COOP_NET_PLAYOUT_HIST];
+    unsigned int n = p->hist_n;
+    unsigned int k;
+    unsigned int i;
+    unsigned int j;
+    int64_t q;
+    int64_t cap;
+
+    if (!p->have || n < 16u) {
         return COOP_NET_PLAYOUT_START_MS;
     }
-    return coop_net_clamp(((int64_t)p->m8 + 4 * (int64_t)p->v8) / 8 + COOP_NET_PLAYOUT_FRAME_MS,
-        COOP_NET_PLAYOUT_MIN_MS, COOP_NET_PLAYOUT_MAX_MS);
+    memcpy(v, p->hist, sizeof(v[0]) * n);
+    /* k-th smallest, k = ceil(0.97 n) - 1 (insertion sort, n <= 64). */
+    for (i = 1; i < n; i++) {
+        uint16_t x = v[i];
+
+        for (j = i; j > 0 && v[j - 1] > x; j--) {
+            v[j] = v[j - 1];
+        }
+        v[j] = x;
+    }
+    k = (n * 97u + 99u) / 100u - 1u;
+    q = (int64_t)v[k];
+    cap = ((int64_t)p->m8 + 4 * (int64_t)p->v8) / 8;
+    if (q > cap) {
+        q = cap;
+    }
+    return coop_net_clamp(q + COOP_NET_PLAYOUT_FRAME_MS, COOP_NET_PLAYOUT_MIN_MS, COOP_NET_PLAYOUT_MAX_MS);
 }
 
 uint32_t coop_net_playout_delay(CoopNetPlayout* p, uint32_t now_ms)

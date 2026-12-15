@@ -67,8 +67,8 @@ int main(void)
     coop_net_playout_reset(&p);
     late = run_stream(&p, 0xFFFFFF00u, 40u, 80u, 1500, &d);
     printf("jitter 80: D=%u late=%.3f\n", d, late);
-    CHECK(d >= 60u && d <= 200u, "jitter: D covers the spread, bounded");
-    CHECK(late < 0.02, "jitter: < 2 % late");
+    CHECK(d >= 60u && d <= 120u, "jitter: D covers the spread, bounded");
+    CHECK(late < 0.05, "jitter: < 5 % late (q97 target)");
 
     /* Heavy jitter is capped. */
     coop_net_playout_reset(&p);

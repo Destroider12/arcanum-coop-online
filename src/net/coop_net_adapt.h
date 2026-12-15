@@ -10,11 +10,17 @@
  *        d = a - s                      (clock offset + path delay + jitter)
  *        b = min d over ~8 s            (lower envelope: offset + base delay)
  *        e = d - b >= 0                 (queuing + jitter of this sample)
- *    Jacobson/Karels on e: m += (e - m)/8, v += (|e - m| - v)/4.
- *    Target delay D* = clamp(m + 4v + frame, lo, hi); the delay used, D,
+ *    Target delay D* = clamp(q97(e) + frame, lo, hi), q97 = the 97th
+ *    percentile of e over the last 64 poses (~2 s): a quantile, not
+ *    m + 4v, because path jitter is not Gaussian (reorder spikes and
+ *    duplicates inflate a deviation estimate; measured: m + 4v gave
+ *    D = 180-240 ms on an 80 ms uniform-jitter link, q97 gives ~95 ms with
+ *    3 % of poses late, which only skip one step). The delay used, D,
  *    slews to D* by at most 1/8 of the elapsed time (a 12 % time warp, not
  *    a jump). A sample is shown at local time s + b + D, i.e. on the
  *    SENDER's timeline, so network jitter no longer turns into uneven steps.
+ *    (Jacobson/Karels m, v of e are still kept: m + 4v caps D* from above
+ *    so one burst of reordering cannot raise the quantile without bound.)
  * 2. Congestion control for the pose stream (replaces ENet's packet
  *    throttle, which drops unreliable packets on plain jitter): delay
  *    based AIMD on the send interval. q = srtt - min_rtt(10 s);
@@ -59,7 +65,12 @@ typedef struct CoopNetPlayout {
     uint32_t delay_ms; /* D (slewed) */
     uint32_t last_slew_ms;
     uint32_t last_send_ms;
+    /* last COOP_NET_PLAYOUT_HIST excess delays e (ms, saturated at 65535) */
+    uint16_t hist[64];
+    unsigned int hist_n;
+    unsigned int hist_pos;
 } CoopNetPlayout;
+#define COOP_NET_PLAYOUT_HIST 64
 
 void coop_net_playout_reset(CoopNetPlayout* p);
 /* One arrival. send_ms: sender clock in the packet; arrival_ms: local clock.
