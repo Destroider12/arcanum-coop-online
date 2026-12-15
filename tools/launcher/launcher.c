@@ -1044,6 +1044,14 @@ static void start_game(void)
     }
     /* PT63: a client's Reconnect skips the main menu and rejoins (parked PC). */
     SetEnvironmentVariableA("ARCANUM_COOP_AUTOJOIN", !host && g_autoload_next ? "1" : NULL);
+    /* Protocol 64: adaptive sync kill switches, ini only ([net] adaptive=0
+       turns all of it off, predict=0 only the smoothed remote-PC playout). */
+    if (!GetPrivateProfileIntA("net", "adaptive", 1, g_ini)) {
+        SetEnvironmentVariableA("ARCANUM_COOP_ADAPTIVE", "0");
+    }
+    if (!GetPrivateProfileIntA("net", "predict", 1, g_ini)) {
+        SetEnvironmentVariableA("ARCANUM_COOP_PREDICT", "0");
+    }
     g_autoload_next = false;
     if (steam) {
         char dll[MAX_PATH];
