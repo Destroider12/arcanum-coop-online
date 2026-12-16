@@ -2762,7 +2762,9 @@ bool coop_interp_insert(CoopInterpRing* ring, const CoopInterpSample* sample)
         if (i == 1) {
             return false;
         }
-        memmove(&ring->s[0], &ring->s[1], sizeof(ring->s[0]) * (size_t)(i - 1));
+        /* Drop the oldest: shift the whole ring, not only the part before
+           the insertion point (that left a duplicate and lost the newest). */
+        memmove(&ring->s[0], &ring->s[1], sizeof(ring->s[0]) * (size_t)(ring->n - 1));
         i--;
         ring->n--;
     }

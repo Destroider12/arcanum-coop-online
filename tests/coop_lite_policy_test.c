@@ -2073,6 +2073,46 @@ static int test_interp(void)
             return 1;
         }
     }
+    /* Protocol 64: inserting into a FULL ring drops the oldest and keeps
+       every other sample once, in time order. */
+    {
+        CoopInterpRing full;
+        CoopInterpSample x = a;
+        int q;
+        bool ordered = true;
+
+        coop_interp_reset(&full);
+        for (q = 0; q < COOP_INTERP_RING; q++) {
+            x.t_ms = 1000u + (unsigned int)q * 100u;
+            x.offset_x = q;
+            if (q == 0) {
+                (void)coop_interp_push(&full, &x, -1);
+            } else {
+                (void)coop_interp_push(&full, &x, 1);
+            }
+        }
+        if (full.n != COOP_INTERP_RING) {
+            fprintf(stderr, "interp: full ring not filled (%d)\n", full.n);
+            return 1;
+        }
+        x.t_ms = 1000u + (unsigned int)(COOP_INTERP_RING - 3) * 100u + 50u;
+        x.offset_x = 99;
+        if (!coop_interp_insert(&full, &x) || full.n != COOP_INTERP_RING) {
+            fprintf(stderr, "interp: insert into full ring failed\n");
+            return 1;
+        }
+        for (q = 1; q < full.n; q++) {
+            if (full.s[q].t_ms <= full.s[q - 1].t_ms) {
+                ordered = false;
+            }
+        }
+        if (!ordered || full.s[0].t_ms != 1100u || full.s[COOP_INTERP_RING - 1].t_ms != 1000u + (unsigned int)(COOP_INTERP_RING - 1) * 100u
+            || full.s[COOP_INTERP_RING - 3].offset_x != 99) {
+            fprintf(stderr, "interp: insert into full ring corrupted it (first %u, last %u)\n",
+                full.s[0].t_ms, full.s[full.n - 1].t_ms);
+            return 1;
+        }
+    }
     /* PT32: motion resumes after a long stand: the stale ring is dropped. */
     {
         CoopInterpRing stale = ring;
