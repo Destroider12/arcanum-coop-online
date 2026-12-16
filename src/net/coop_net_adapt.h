@@ -64,6 +64,7 @@ typedef struct CoopNetPlayout {
     int32_t v8;
     uint32_t delay_ms; /* D (slewed) */
     uint32_t last_slew_ms;
+    uint32_t slew_rem; /* sub-millisecond remainder of the shrink slew (dt summed) */
     uint32_t last_send_ms;
     /* last COOP_NET_PLAYOUT_HIST excess delays e (ms, saturated at 65535) */
     uint16_t hist[64];

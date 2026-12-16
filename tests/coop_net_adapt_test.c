@@ -92,6 +92,30 @@ int main(void)
         }
     }
 
+    /* Shrink slew with a fast tick (3 ms): D must come down from the
+       120 ms start to the ~25 ms target of a steady link. */
+    coop_net_playout_reset(&p);
+    {
+        uint32_t now = 5000u;
+        uint32_t s0;
+
+        for (i = 0; i < 60; i++) {
+            s0 = 1000u + (uint32_t)i * 33u;
+            (void)coop_net_playout_sample(&p, s0, s0 + 3u);
+            now = s0 + 3u;
+        }
+        p.last_slew_ms = now; /* slew clock = arrival clock, no tick yet */
+        for (i = 0; i < 2000; i++) {
+            now += 3u;
+            if (i % 11 == 0) {
+                s0 = 1000u + (uint32_t)(60 + i / 11) * 33u;
+                (void)coop_net_playout_sample(&p, s0, s0 + 3u);
+            }
+            d = coop_net_playout_delay(&p, now);
+        }
+        CHECK(d <= 30u, "shrink slew at a fast tick");
+    }
+
     /* Mapping is monotonic in the send time and below the arrival. */
     coop_net_playout_reset(&p);
     {

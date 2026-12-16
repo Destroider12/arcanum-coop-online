@@ -171,7 +171,16 @@ uint32_t coop_net_playout_delay(CoopNetPlayout* p, uint32_t now_ms)
         dt = 1000u;
     }
     /* Grow fast (late samples are visible stalls), shrink slowly. */
-    step = target > p->delay_ms ? dt / 4u + 1u : dt / 8u;
+    /* The tick runs every few ms, so dt / 8 truncates to 0 and D could
+       never shrink (it stayed at the 120 ms start on a good link and kept
+       every spike). Sum dt across calls: shrink 1 ms per 8 ms elapsed. */
+    if (target > p->delay_ms) {
+        step = dt / 4u + 1u;
+    } else {
+        p->slew_rem += dt;
+        step = p->slew_rem / 8u;
+        p->slew_rem %= 8u;
+    }
     if (target > p->delay_ms) {
         p->delay_ms = target - p->delay_ms <= step ? target : p->delay_ms + step;
     } else if (target < p->delay_ms) {
