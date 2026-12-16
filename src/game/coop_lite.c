@@ -2351,6 +2351,7 @@ CoopMpPacketRole coop_lite_mp_packet_role(int type)
     case PACKET_COOP_FOLLOW_HOST:
     case PACKET_COOP_FOLLOWERS: /* host follower table → client */
     case PACKET_COOP_NPC_POS: /* host NPC poses → client */
+    case PACKET_COOP_NPC_POS_C: /* protocol 65: compact host NPC poses → client */
     case PACKET_COOP_PARTY_STATE: /* host death / reload notices → client */
     case PACKET_COOP_SWING: /* PT25 host strike echo → owner */
     case PACKET_COOP_SESSION_SYNC: /* host map+PC snapshot → client */
@@ -3682,6 +3683,8 @@ size_t coop_lite_coop_packet_min_size(int type)
     case PACKET_COOP_FOLLOWERS:
     case PACKET_COOP_NPC_POS:
         return 8; /* header; entries validated against count */
+    case PACKET_COOP_NPC_POS_C:
+        return 8;
     default:
         return 0;
     }
@@ -6513,16 +6516,137 @@ static unsigned int coop_lite_npc_slots_in_range(int64_t npc)
 /* Coop Middle M5: NPC_POS is addressed - one batch per client slot. */
 static PacketCoopNpcPos coop_npc_out[8];
 
+/* Protocol 65: compact NPC_POS entry, 35 bytes instead of 56.
+   0 oid type (u16) | 2 oid body (16, the ObjectID bytes at offset 8; the
+   6 padding bytes are not sent) | 18 x (u24) | 21 y (u24) | 24 offset_x
+   (i8) | 25 offset_y (i8) | 26 art_id (u32) | 30 flags (u8) | 31
+   hp_damage (i16) | 33 fatigue_damage (i16). Little-endian, like the rest
+   of the protocol. An entry that does not fit (big offsets, damage out of
+   i16, coordinates past 24 bits) makes the whole batch go in the old
+   format. Presentation only; the host stays authoritative. */
+#define COOP_NPC_C_ENTRY 35
+
+static void coop_npc_put(unsigned char* b, uint32_t v, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        b[i] = (unsigned char)(v >> (8 * i));
+    }
+}
+
+static uint32_t coop_npc_get(const unsigned char* b, int n)
+{
+    uint32_t v = 0;
+    int i;
+    for (i = n - 1; i >= 0; i--) {
+        v = (v << 8) | b[i];
+    }
+    return v;
+}
+
+static bool coop_lite_npc_entry_compact(const PacketCoopNpcPosEntry* e, unsigned char* b)
+{
+    uint32_t x = (uint32_t)LOCATION_GET_X(e->loc);
+    uint32_t y = (uint32_t)LOCATION_GET_Y(e->loc);
+    uint16_t otype;
+
+    if (e->offset_x < -128 || e->offset_x > 127 || e->offset_y < -128 || e->offset_y > 127
+        || e->hp_damage < -32768 || e->hp_damage > 32767
+        || e->fatigue_damage < -32768 || e->fatigue_damage > 32767
+        || (x & 0xFF000000u) != 0 || (y & 0xFF000000u) != 0 || e->flags > 255u) {
+        return false;
+    }
+    memset(b, 0, COOP_NPC_C_ENTRY);
+    memcpy(&otype, e->oid, sizeof(otype));
+    coop_npc_put(b, otype, 2);
+    memcpy(b + 2, e->oid + 8, 16);
+    coop_npc_put(b + 18, x, 3);
+    coop_npc_put(b + 21, y, 3);
+    b[24] = (unsigned char)(int8_t)e->offset_x;
+    b[25] = (unsigned char)(int8_t)e->offset_y;
+    coop_npc_put(b + 26, e->art_id, 4);
+    b[30] = (unsigned char)e->flags;
+    coop_npc_put(b + 31, (uint32_t)(uint16_t)(int16_t)e->hp_damage, 2);
+    coop_npc_put(b + 33, (uint32_t)(uint16_t)(int16_t)e->fatigue_damage, 2);
+    return true;
+}
+
+static void coop_lite_npc_entry_expand(const unsigned char* b, PacketCoopNpcPosEntry* e)
+{
+    uint16_t otype = (uint16_t)coop_npc_get(b, 2);
+
+    memset(e, 0, sizeof(*e));
+    memcpy(e->oid, &otype, sizeof(otype));
+    memcpy(e->oid + 8, b + 2, 16);
+    e->loc = LOCATION_MAKE((int64_t)coop_npc_get(b + 18, 3), (int64_t)coop_npc_get(b + 21, 3));
+    e->offset_x = (int8_t)b[24];
+    e->offset_y = (int8_t)b[25];
+    e->art_id = coop_npc_get(b + 26, 4);
+    e->flags = b[30];
+    e->hp_damage = (int16_t)(uint16_t)coop_npc_get(b + 31, 2);
+    e->fatigue_damage = (int16_t)(uint16_t)coop_npc_get(b + 33, 2);
+}
+
+static unsigned char coop_npc_c_buf[8 + COOP_NPC_POS_MAX * COOP_NPC_C_ENTRY];
+
 static void coop_lite_npc_out_flush(int slot)
 {
     PacketCoopNpcPos* p = &coop_npc_out[slot];
 
     if (p->count > 0) {
-        p->type = PACKET_COOP_NPC_POS;
-        tig_net_send_pose(p, (int)coop_lite_batch_size(p->count, COOP_NPC_POS_MAX, sizeof(PacketCoopNpcPosEntry)),
-            slot);
+        bool compact = coop_net_adaptive_enabled();
+        int i;
+
+        if (compact) {
+            for (i = 0; i < p->count && i < COOP_NPC_POS_MAX; i++) {
+                if (!coop_lite_npc_entry_compact(&p->entries[i], coop_npc_c_buf + 8 + i * COOP_NPC_C_ENTRY)) {
+                    compact = false;
+                    break;
+                }
+            }
+        }
+        if (compact) {
+            int type = PACKET_COOP_NPC_POS_C;
+            int count = p->count;
+
+            memcpy(coop_npc_c_buf, &type, sizeof(type));
+            memcpy(coop_npc_c_buf + 4, &count, sizeof(count));
+            tig_net_send_pose(coop_npc_c_buf, 8 + count * COOP_NPC_C_ENTRY, slot);
+        } else {
+            p->type = PACKET_COOP_NPC_POS;
+            tig_net_send_pose(p, (int)coop_lite_batch_size(p->count, COOP_NPC_POS_MAX, sizeof(PacketCoopNpcPosEntry)),
+                slot);
+        }
         p->count = 0;
     }
+}
+
+/* Client: compact batch -> old layout, then the normal handler. */
+void coop_lite_handle_npc_pos_compact(const unsigned char* msg)
+{
+    static PacketCoopNpcPos full;
+    int count;
+    int size = tig_net_last_message_size();
+    int i;
+
+    if (msg == NULL) {
+        return;
+    }
+    memcpy(&count, msg + 4, sizeof(count));
+    if (count < 0 || count > COOP_NPC_POS_MAX) {
+        return;
+    }
+    if (size > 0 && size < 8 + count * COOP_NPC_C_ENTRY) {
+        tig_debug_printf("CoopLite: NPC_POS_C bad count %d size %d\n", count, size);
+        return;
+    }
+    memset(&full, 0, sizeof(full));
+    full.type = PACKET_COOP_NPC_POS;
+    full.count = count;
+    for (i = 0; i < count; i++) {
+        coop_lite_npc_entry_expand(msg + 8 + i * COOP_NPC_C_ENTRY, &full.entries[i]);
+    }
+    coop_lite_handle_npc_pos(&full);
 }
 
 static void coop_lite_npc_out_add(const PacketCoopNpcPosEntry* e, unsigned int mask)

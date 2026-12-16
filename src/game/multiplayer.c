@@ -1130,6 +1130,9 @@ void multiplayer_handle_message(void* msg)
     case PACKET_COOP_NPC_POS:
         coop_lite_handle_npc_pos((PacketCoopNpcPos*)msg);
         break;
+    case PACKET_COOP_NPC_POS_C: /* protocol 65 */
+        coop_lite_handle_npc_pos_compact((const unsigned char*)msg);
+        break;
     case PACKET_COOP_PARTY_STATE:
         coop_lite_handle_party_state((PacketCoopPartyState*)msg);
         break;
