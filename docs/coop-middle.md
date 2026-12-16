@@ -382,6 +382,36 @@ typedef struct PacketCoopPing {
 - Kill switch: `ARCANUM_COOP_NATIVE_DIALOG=0` (launcher ini `[ui] native_dialog=0`) brings back the panel for the speaker too.
 - Log: `CoopMiddle: dialog: native window opened|closed`, `CoopMiddle: dialog: native window unavailable (npc found|unknown here) - vote panel`.
 
+Result windows (phase 2). When the host-run dialog ends in a window result,
+ACT_EXCHANGE carries it in `votes[0]` (`COOP_DIALOG_RESULT_*`) and the speaking
+client opens the window itself:
+
+| engine result | client window | who pays / applies |
+|---|---|---|
+| 3 barter | trade window (T-47) | host (barter packets) |
+| 5 character sheet | NPC sheet, passive | nothing to apply |
+| 7 schematic | schematic window | host (`PACKET_COOP_CRAFT`) |
+| 8 identify | NPC identify window | host, packet 125 |
+| 9 repair | NPC repair window | host, packet 125 with `padding_54 = COOP_SERVICE_REPAIR_MAGIC` |
+| 6 world map | not mirrored (the dialog just closes) | - |
+
+The host accepts identify from a non-merchant NPC, and repair at all, only when
+that NPC's dialog opened the service for that slot in the last 10 minutes. It
+also checks ownership, distance (12 tiles), gold and, for broken items, a master
+repairer. The price is the host's (as in `inven_ui`); the client's number is
+ignored. Training stays host-side (PT45). Logs: `CoopMiddle: party dialog: slot N
+opens result window K` (host), `CoopMiddle: dialog: result window K with '<npc>':
+opened` and `CoopMiddle: repair service request sent to the host` (client),
+`CoopLite: item op: slot N repair done|refused` (host).
+
+Robustness (phase 3). Every second the host ends a client's dialog when the
+speaker dies, is down or leaves, the NPC dies, either enters combat, or the
+speaker is more than 10 tiles from the NPC (`CoopMiddle: party dialog: slot N
+ended by the host (<reason>)`); CLOSE closes the native window. Disconnects and
+map changes end the session as before. Dialogs the NPC starts carry the NPC's
+OID in the state, so their trade and result windows work too. Lite mode keeps
+the released PT41 behaviour.
+
 ### M4: shared followers (`COOP_RULE_SHARED_FOLLOWERS`)
 
 - 4a: `PacketCoopNpcStats` (166) also carries `basic_skills[12]`, `tech_skills[4]`, `spell_tech[16]` (size 0xA0 -> 0x120, in the host's signature, applied on clients).
