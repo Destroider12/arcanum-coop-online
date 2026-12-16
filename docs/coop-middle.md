@@ -183,7 +183,7 @@ Commands are case-insensitive, run on the host before the chat relay and never s
 ### Launcher
 
 - Host panel: **Auto-save** combo (Off / 5 / 10 / 15 / 30 min) next to Solo interiors/dungeons, `[rules] autosave_min` (default 10), sent as `asave=` in `ARCANUM_COOP_RULES`.
-- The game writes `lobby_rules.txt` (one `coop_rules_describe` line, UTF-8, EN or RU by `ARCANUM_COOP_LANG`) in its role folder (`coop\host\` or `coop\client\`) at host start and when a client gets `PACKET_COOP_RULES`. The lobby panel shows it in a status line under the player list (the old file is deleted just before the game starts). The window is sized from its client area, so the line always fits.
+- The game writes `lobby_rules.txt` (one `coop_rules_describe` line, UTF-8, EN or RU by `ARCANUM_COOP_LANG`) in its role folder (`coop\host` or `coop\client`) at host start and when a client gets `PACKET_COOP_RULES`. The lobby panel shows it in a status line under the player list (the old file is deleted just before the game starts). The window is sized from its client area, so the line always fits.
 - After M7: a **Coop Lite mode (as release 1.0)** checkbox under the rules (`[rules] lite_mode`, sent as `lite=1`); it greys the other rules except Loot feed and Auto-save.
 
 ## Feature details (M1-M6)
@@ -372,6 +372,15 @@ typedef struct PacketCoopPing {
   - NPC busy (another session talks to it) -> the client is attached to that session as a spectator and may vote. The host clicking an NPC a client talks to watches that session in the viewer panel.
 - Routing (`coop_middle_dialog_route`): own session, else the attached one, else the host's, else the most recent client session. Votes go to the session the voter is routed to. The seq counter is global, so the client's stale check works across sessions.
 - Closing a session (leave, end, speaker disconnect) sends CLOSE (or EXCHANGE) to its viewers only; a map change, load or session reset closes all 8.
+
+### T-48: native dialog window for the speaking client (protocol 68)
+
+- A client that talks to an NPC (its own host-run dialog, session N) now sees the game's own dialog window: the option list at the bottom (`intgame_dialog_*`), the NPC's line as its text bubble, the examine/portrait line and the line's voice. The host still runs every step, check and script; the window only sends CHOOSE (click) or leave (Esc). Enter opens the chat as in the host's dialog.
+- Wire: the OPEN state carries 32 more bytes: `npc_oid[24]`, `speech_id` (-1 none) and `flags` (0). Validation: exact size, `speech_id >= -1`, `flags == 0`.
+- Watchers (attached to someone else's dialog), Coop Lite mode, an NPC the client does not know, or another window already open keep the top-right vote panel.
+- "Show me your wares" closes the window and opens barter (T-47 EXCHANGE). CLOSE, map change and session reset close it.
+- Kill switch: `ARCANUM_COOP_NATIVE_DIALOG=0` (launcher ini `[ui] native_dialog=0`) brings back the panel for the speaker too.
+- Log: `CoopMiddle: dialog: native window opened|closed`, `CoopMiddle: dialog: native window unavailable (npc found|unknown here) - vote panel`.
 
 ### M4: shared followers (`COOP_RULE_SHARED_FOLLOWERS`)
 
