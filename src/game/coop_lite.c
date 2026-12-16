@@ -13309,6 +13309,17 @@ void coop_lite_host_handle_inven_transfer(struct Packet81* pkt)
         copy->field_5C = 0;
         copy->field_70.type = OID_TYPE_NULL;
         copy->field_88.type = OID_TYPE_NULL;
+        /* T-46: a broken item cannot be worn (item_wield_set refuses it, but
+           the transfer below does not check). Refuse it and resync, so the
+           host stays the authority on a busted item. */
+        if (IS_WEAR_INV_LOC(pkt->field_58)
+            && item_inventory_location_get(item) != pkt->field_58
+            && tig_art_item_id_destroyed_get(obj_field_int32_get(item, OBJ_F_CURRENT_AID)) != 0) {
+            FREE(copy);
+            tig_debug_printf("CoopLite: inven: slot %d own move to loc %d refused (item is broken)\n", slot, pkt->field_58);
+            coop_lite_host_sync_slot_inven(slot);
+            return;
+        }
         tig_debug_printf("CoopLite: inven: slot %d own move (equip/backpack) to loc %d\n", slot, pkt->field_58);
         sub_460960(copy); /* frees `copy` */
         /* The host's copy is the truth now: the resync below carries the new
@@ -15196,6 +15207,12 @@ static void coop_lite_client_apply_inven_batch(void)
                     item_insert(item, owner, loc);
                 } else if (owner == local_pc && cur != loc && IS_WEAR_INV_LOC(cur) && !IS_WEAR_INV_LOC(loc)
                     && !coop_lite_inv_slot_claimed(o, i, cur)
+                    /* T-46: not a broken item. The host's object_bust took it
+                       off the slot; re-asserting it put the broken item back
+                       on (the host's move does not check ITEM_CANNOT_BROKEN),
+                       so it stayed worn and working until taken off by hand. */
+                    && (e->state_flags & COOP_INVEN_E_BROKEN) == 0
+                    && tig_art_item_id_destroyed_get(obj_field_int32_get(item, OBJ_F_CURRENT_AID)) == 0
                     && coop_lite_client_reassert_worn(owner, item, cur)) {
                     /* PT33 item 3: keep what we wear; tell the host. PT34:
                        not when another item of the batch takes that slot,
