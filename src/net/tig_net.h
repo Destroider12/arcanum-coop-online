@@ -31,7 +31,7 @@ extern "C" {
 #define TIG_NET_MAX_PACKET 16384
 /* Co-op wire protocol revision, exchanged in WELCOME / NAME. Bump it when a
    packet layout changes: mismatched builds refuse each other cleanly. */
-#define TIG_NET_PROTOCOL 66 /* protocol 66: compact PC_POS; (65 = compact NPC_POS (35-byte entries); (64 = Adaptive sync: PC_POS t_send (playout on the sender timeline), state channel 3, own pose pacing instead of the ENet throttle; (63 = Coop Middle M10: HELLO carries the data manifest (module + .dat hashes), CTRL_REFUSE with a reason text; (62 = M9, was 61 after M8 NpcStats spell_tech 25; M8 was 61, autolevel/M7 60; Coop Lite 1.0 stays on 52; M1 53, M2 54, M3 55, M4 56, M5 57, M6 58, M7 59):
+#define TIG_NET_PROTOCOL 66 /* protocol 66: compact PC_POS, zlib WORLD_STATE pages; (65 = compact NPC_POS (35-byte entries); (64 = Adaptive sync: PC_POS t_send (playout on the sender timeline), state channel 3, own pose pacing instead of the ENet throttle; (63 = Coop Middle M10: HELLO carries the data manifest (module + .dat hashes), CTRL_REFUSE with a reason text; (62 = M9, was 61 after M8 NpcStats spell_tech 25; M8 was 61, autolevel/M7 60; Coop Lite 1.0 stays on 52; M1 53, M2 54, M3 55, M4 56, M5 57, M6 58, M7 59):
                                M1 PACKET_COOP_RULES + REST_ASK / REST_REFUSE + loot feed;
                                M2 COOP_BARTER_OPEN_TRADE, COOP_CTRL_SLOT_STATUS, trade chat lines;
                                M3 PACKET_COOP_PING (168), COOP_CTRL_PAUSE, /tp chat lines;

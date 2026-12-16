@@ -802,7 +802,7 @@ static void test_m3_ping(void)
     unsigned int last = 0;
 
     CHECK(PACKET_COOP_PING == 168 && PACKET_COOP_PING < PACKET_COOP_TYPE_LIMIT);
-    CHECK(PACKET_COOP_TYPE_LIMIT == 176);
+    CHECK(PACKET_COOP_TYPE_LIMIT == 177);
     CHECK(sizeof(PacketCoopPing) == 24);
     CHECK(offsetof(PacketCoopPing, kind) == 0x0C && offsetof(PacketCoopPing, loc) == 0x10);
     CHECK(coop_lite_coop_packet_min_size(PACKET_COOP_PING) == sizeof(PacketCoopPing));

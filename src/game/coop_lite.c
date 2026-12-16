@@ -223,6 +223,9 @@ static void coop_oid_str(char* buffer, ObjectID oid)
 }
 #endif
 #include "coop_paths.h"
+#ifndef COOP_LITE_TEST_STUBS
+#include <zlib.h> /* protocol 66: WORLD_STATE_Z */
+#endif
 
 static bool coop_lite_npc_is_merchant(int64_t npc_obj)
 {
@@ -2359,6 +2362,7 @@ CoopMpPacketRole coop_lite_mp_packet_role(int type)
     case PACKET_COOP_ROSTER: /* other clients' PCs → client */
     case PACKET_COOP_OBJ_BLOB: /* item blob → client (P1-2) */
     case PACKET_COOP_WORLD_STATE: /* §7 world state → client */
+    case PACKET_COOP_WORLD_STATE_Z: /* protocol 66: compressed page → client */
     case PACKET_COOP_STORY_SYNC: /* PT35 quests / rumors / reputation → client */
     case PACKET_COOP_DOOR_STATE: /* PT53e host door state → clients */
     case PACKET_COOP_TRAP_FX: /* PT61 host trap visuals → clients */
@@ -3685,6 +3689,8 @@ size_t coop_lite_coop_packet_min_size(int type)
     case PACKET_COOP_NPC_POS:
         return 8; /* header; entries validated against count */
     case PACKET_COOP_NPC_POS_C:
+        return 8;
+    case PACKET_COOP_WORLD_STATE_Z:
         return 8;
     case PACKET_COOP_PC_POS_C:
         return 49; /* protocol 66: COOP_PC_C_FIXED 45 + t_send 4 */
@@ -16757,10 +16763,38 @@ static void coop_lite_host_world_ground_report(int slot, int64_t center, int key
 static ObjectID coop_dev_mutate_dagger;
 static bool coop_dev_mutate_dagger_valid;
 
+/* Protocol 66: with adaptive sync a WORLD_STATE page goes zlib-compressed
+   (PACKET_COOP_WORLD_STATE_Z: type i32 | raw size u32 | zlib stream). The
+   entries are mostly zero padding and repeated ids, so a 4 KB page shrinks
+   about 2.4x and needs fewer ENet fragments (each one can be lost). Same
+   reliable channel and order; the client inflates and runs the normal
+   handler. A page that does not compress goes raw. */
+static unsigned char coop_world_z_buf[8 + sizeof(PacketCoopWorldState) + sizeof(PacketCoopWorldState) / 1000 + 64];
+
+static void coop_lite_world_send(PacketCoopWorldState* out, int slot)
+{
+    int size = coop_lite_world_state_size(out->count);
+
+    if (coop_net_adaptive_enabled()) {
+        uLongf zlen = (uLongf)(sizeof(coop_world_z_buf) - 8);
+        int type = PACKET_COOP_WORLD_STATE_Z;
+        uint32_t raw = (uint32_t)size;
+
+        if (compress2(coop_world_z_buf + 8, &zlen, (const Bytef*)out, (uLong)size, 6) == Z_OK
+            && (int)zlen + 8 < size) {
+            memcpy(coop_world_z_buf, &type, sizeof(type));
+            memcpy(coop_world_z_buf + 4, &raw, sizeof(raw));
+            tig_net_send_app(coop_world_z_buf, (int)zlen + 8, slot);
+            return;
+        }
+    }
+    tig_net_send_app(out, size, slot);
+}
+
 static void coop_lite_world_flush(PacketCoopWorldState* out, int slot, bool last, bool* first)
 {
     out->flags = (out->flags & (COOP_WORLD_F_FULL | COOP_WORLD_F_TRUNCATED)) | (*first ? COOP_WORLD_F_FIRST : 0u) | (last ? COOP_WORLD_F_LAST : 0u);
-    tig_net_send_app(out, coop_lite_world_state_size(out->count), slot);
+    coop_lite_world_send(out, slot);
     *first = false;
     out->count = 0;
 }
@@ -17757,6 +17791,40 @@ again:
 }
 #endif
 
+static int coop_world_z_size; /* protocol 66: size of the inflated page being handled */
+
+/* Client: WORLD_STATE_Z page -> raw page, then the normal handler. */
+void coop_lite_handle_world_state_z(const unsigned char* msg)
+{
+#ifndef COOP_LITE_TEST_STUBS
+    static PacketCoopWorldState page;
+    int size = tig_net_last_message_size();
+    uint32_t raw;
+    uLongf got = (uLongf)sizeof(page);
+    uLong src_len;
+
+    if (msg == NULL || size < 8) {
+        return;
+    }
+    memcpy(&raw, msg + 4, sizeof(raw));
+    if (raw < (uint32_t)offsetof(PacketCoopWorldState, entries) || raw > (uint32_t)sizeof(page)) {
+        tig_debug_printf("CoopLite: WORLD_STATE_Z bad size %u\n", (unsigned int)raw);
+        return;
+    }
+    src_len = (uLong)(size - 8);
+    if (uncompress2((Bytef*)&page, &got, msg + 8, &src_len) != Z_OK || got != (uLongf)raw
+        || src_len != (uLong)(size - 8) || page.type != PACKET_COOP_WORLD_STATE) {
+        tig_debug_printf("CoopLite: WORLD_STATE_Z inflate failed\n");
+        return;
+    }
+    coop_world_z_size = (int)raw;
+    coop_lite_handle_world_state(&page);
+    coop_world_z_size = 0;
+#else
+    (void)msg;
+#endif
+}
+
 void coop_lite_handle_world_state(PacketCoopWorldState* pkt)
 {
 #ifndef COOP_LITE_TEST_STUBS
@@ -17765,7 +17833,7 @@ void coop_lite_handle_world_state(PacketCoopWorldState* pkt)
     if (!tig_net_is_active() || tig_net_is_host()) {
         return;
     }
-    if (!coop_lite_world_state_valid(pkt, tig_net_last_message_size())) {
+    if (!coop_lite_world_state_valid(pkt, coop_world_z_size > 0 ? coop_world_z_size : tig_net_last_message_size())) {
         tig_debug_printf("CoopLite: world state: malformed chunk dropped\n");
         return;
     }
