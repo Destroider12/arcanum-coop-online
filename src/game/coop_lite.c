@@ -2381,6 +2381,7 @@ CoopMpPacketRole coop_lite_mp_packet_role(int type)
                its own goal is legal vanilla MP traffic (host ignores it) */
     case 98: /* multiplayer flags change */
     case PACKET_COOP_PC_POS: /* owner PC pos: client→host, host→others */
+    case PACKET_COOP_PC_POS_C: /* protocol 66: compact PC poses, both ways */
     case PACKET_COOP_PC_STATS: /* PT19 PC build: owner→host, host→all */
     case PACKET_COOP_DIALOG_STATE: /* PT36: host view → clients, client vote → host (kind-checked) */
     case PACKET_COOP_PARTY_CTRL: /* PT50: travel check / spell end (op-checked) */
@@ -3685,6 +3686,8 @@ size_t coop_lite_coop_packet_min_size(int type)
         return 8; /* header; entries validated against count */
     case PACKET_COOP_NPC_POS_C:
         return 8;
+    case PACKET_COOP_PC_POS_C:
+        return 49; /* protocol 66: COOP_PC_C_FIXED 45 + t_send 4 */
     default:
         return 0;
     }
@@ -6590,6 +6593,194 @@ static void coop_lite_npc_entry_expand(const unsigned char* b, PacketCoopNpcPosE
 static bool coop_npc_expanded;
 static unsigned char coop_npc_c_buf[8 + COOP_NPC_POS_MAX * COOP_NPC_C_ENTRY];
 
+
+/* Protocol 66: compact PC_POS (PACKET_COOP_PC_POS_C), adaptive sync only.
+   Fixed part, 42 bytes:
+   0 type (i32) | 4 slot (u8) | 5 flags (u8) | 6 visual mask (u8) | 7 oid type
+   (u16, ObjectID bytes 0..1) | 9 oid body (16, ObjectID bytes 8..23; the 6
+   padding bytes are not sent) | 25 x (u24) | 28 y (u24) | 31 offset_x (i8) |
+   32 offset_y (i8) | 33 art_id (u32) | 37 map (i32) | 41 epoch (u16) | 43 seq
+   (u16). Then, per set mask bit, the visual field (u32, or i32 for alpha and
+   scale); a clear bit means the field has its default (0, blit_color
+   0xFFFFFF, blit_alpha 255, blit_scale 100). t_send follows as u16: the low
+   16 bits of the sender clock in ms (the receiver only uses differences of
+   nearby stamps) follows as u32. Little-endian. A pose that does not fit (big offsets,
+   coordinates past 24 bits, slot/flags out of a
+   byte) goes in the old 104-byte format. Presentation only; the host stays
+   authoritative. */
+#define COOP_PC_C_FIXED 45
+#define COOP_PC_C_MAX (COOP_PC_C_FIXED + 8 * 4 + 4)
+
+static const unsigned int coop_pc_c_default[8] = { 0u, 0u, 0u, 0u, 0u, 0xFFFFFFu, 255u, 100u };
+
+static void coop_pc_c_vis(const PacketCoopPcPos* p, unsigned int v[8])
+{
+    v[0] = p->vis_flags;
+    v[1] = p->critter_flags;
+    v[2] = p->critter_flags2;
+    v[3] = p->spell_flags;
+    v[4] = p->blit_flags;
+    v[5] = p->blit_color;
+    v[6] = (unsigned int)p->blit_alpha;
+    v[7] = (unsigned int)p->blit_scale;
+}
+
+static int coop_lite_pc_pos_compact(const PacketCoopPcPos* p, unsigned char* b)
+{
+    uint32_t x = (uint32_t)LOCATION_GET_X(p->loc);
+    uint32_t y = (uint32_t)LOCATION_GET_Y(p->loc);
+    unsigned int v[8];
+    uint16_t otype;
+    unsigned int mask = 0;
+    int n = COOP_PC_C_FIXED;
+    int i;
+
+    if (p->slot < 0 || p->slot > 255 || p->flags < 0 || p->flags > 255
+        || p->offset_x < -128 || p->offset_x > 127 || p->offset_y < -128 || p->offset_y > 127
+        || (x & 0xFF000000u) != 0 || (y & 0xFF000000u) != 0
+        ) {
+        return 0;
+    }
+    memset(b, 0, COOP_PC_C_MAX);
+    coop_npc_put(b, (uint32_t)PACKET_COOP_PC_POS_C, 4);
+    b[4] = (unsigned char)p->slot;
+    b[5] = (unsigned char)p->flags;
+    memcpy(&otype, p->oid, sizeof(otype));
+    coop_npc_put(b + 7, otype, 2);
+    memcpy(b + 9, p->oid + 8, 16);
+    coop_npc_put(b + 25, x, 3);
+    coop_npc_put(b + 28, y, 3);
+    b[31] = (unsigned char)(int8_t)p->offset_x;
+    b[32] = (unsigned char)(int8_t)p->offset_y;
+    coop_npc_put(b + 33, p->art_id, 4);
+    coop_npc_put(b + 37, (uint32_t)p->map, 4);
+    coop_npc_put(b + 41, p->epoch, 2);
+    coop_npc_put(b + 43, p->seq, 2);
+    coop_pc_c_vis(p, v);
+    for (i = 0; i < 8; i++) {
+        if (v[i] != coop_pc_c_default[i]) {
+            mask |= 1u << i;
+            coop_npc_put(b + n, v[i], 4);
+            n += 4;
+        }
+    }
+    b[6] = (unsigned char)mask;
+    coop_npc_put(b + n, p->t_send, 4);
+    return n + 4;
+}
+
+static bool coop_lite_pc_pos_expand(const unsigned char* b, int size, PacketCoopPcPos* p)
+{
+    unsigned int mask;
+    unsigned int v[8];
+    uint16_t otype;
+    int n = COOP_PC_C_FIXED;
+    int i;
+
+    if (size < COOP_PC_C_FIXED + 4) {
+        return false;
+    }
+    memset(p, 0, sizeof(*p));
+    p->type = PACKET_COOP_PC_POS;
+    p->slot = b[4];
+    p->flags = b[5];
+    mask = b[6];
+    otype = (uint16_t)coop_npc_get(b + 7, 2);
+    memcpy(p->oid, &otype, sizeof(otype));
+    memcpy(p->oid + 8, b + 9, 16);
+    p->loc = LOCATION_MAKE((int64_t)coop_npc_get(b + 25, 3), (int64_t)coop_npc_get(b + 28, 3));
+    p->offset_x = (int8_t)b[31];
+    p->offset_y = (int8_t)b[32];
+    p->art_id = coop_npc_get(b + 33, 4);
+    p->map = (int)coop_npc_get(b + 37, 4);
+    p->epoch = (uint16_t)coop_npc_get(b + 41, 2);
+    p->seq = (uint16_t)coop_npc_get(b + 43, 2);
+    for (i = 0; i < 8; i++) {
+        v[i] = coop_pc_c_default[i];
+        if ((mask & (1u << i)) != 0) {
+            if (n + 4 + 4 > size) {
+                return false;
+            }
+            v[i] = coop_npc_get(b + n, 4);
+            n += 4;
+        }
+    }
+    if (n + 4 > size) {
+        return false;
+    }
+    p->vis_flags = v[0];
+    p->critter_flags = v[1];
+    p->critter_flags2 = v[2];
+    p->spell_flags = v[3];
+    p->blit_flags = v[4];
+    p->blit_color = v[5];
+    p->blit_alpha = (int)v[6];
+    p->blit_scale = (int)v[7];
+    p->t_send = coop_npc_get(b + n, 4);
+    return true;
+}
+
+enum {
+    COOP_PC_TX_POSE_ALL,
+    COOP_PC_TX_POSE_EXCEPT,
+    COOP_PC_TX_APP_ALL,
+    COOP_PC_TX_APP
+};
+
+static void coop_lite_pc_pos_tx(PacketCoopPcPos* p, int how, int slot)
+{
+    unsigned char b[COOP_PC_C_MAX];
+    int n = 0;
+
+    if (coop_net_adaptive_enabled()) {
+        n = coop_lite_pc_pos_compact(p, b);
+    }
+    if (n > 0) {
+        switch (how) {
+        case COOP_PC_TX_POSE_ALL:
+            tig_net_send_pose_all(b, n);
+            break;
+        case COOP_PC_TX_POSE_EXCEPT:
+            tig_net_send_pose_except(b, n, slot);
+            break;
+        case COOP_PC_TX_APP_ALL:
+            tig_net_send_app_all(b, n);
+            break;
+        default:
+            tig_net_send_app(b, n, slot);
+            break;
+        }
+        return;
+    }
+    switch (how) {
+    case COOP_PC_TX_POSE_ALL:
+        tig_net_send_pose_all(p, (int)sizeof(*p));
+        break;
+    case COOP_PC_TX_POSE_EXCEPT:
+        tig_net_send_pose_except(p, (int)sizeof(*p), slot);
+        break;
+    case COOP_PC_TX_APP_ALL:
+        tig_net_send_app_all(p, (int)sizeof(*p));
+        break;
+    default:
+        tig_net_send_app(p, (int)sizeof(*p), slot);
+        break;
+    }
+}
+
+/* Compact PC_POS -> old layout, then the normal handler. The playout clock is
+   compact PC_POS -> old layout, then the normal handler. */
+void coop_lite_handle_pc_pos_compact(const unsigned char* msg)
+{
+    static PacketCoopPcPos full;
+    int size = tig_net_last_message_size();
+
+    if (msg == NULL || !coop_lite_pc_pos_expand(msg, size > 0 ? size : COOP_PC_C_MAX, &full)) {
+        return;
+    }
+    coop_lite_handle_pc_pos(&full);
+}
+
 static void coop_lite_npc_out_flush(int slot)
 {
     PacketCoopNpcPos* p = &coop_npc_out[slot];
@@ -8792,7 +8983,7 @@ void coop_lite_ping(unsigned int now_ms)
                     coop_client_pos_key_ms = now_ms;
                     pkt.epoch = coop_own_pose_epoch;
                     pkt.seq = ++coop_own_pose_seq;
-                    tig_net_send_pose_all(&pkt, sizeof(pkt));
+                    coop_lite_pc_pos_tx(&pkt, COOP_PC_TX_POSE_ALL, -1);
                     coop_diag.pc_tx++;
                 }
             }
@@ -8899,7 +9090,7 @@ void coop_lite_ping(unsigned int now_ms)
                never FORCE. */
             /* Pose came from its owner: relay to everyone else, no echo. */
             pkt.epoch = coop_pose_rx[slot].epoch;
-            tig_net_send_pose_except(&pkt, sizeof(pkt), slot);
+            coop_lite_pc_pos_tx(&pkt, COOP_PC_TX_POSE_EXCEPT, slot);
             {
                 /* PT31: the owner never gets this echo, so a host-side
                    paralysis/stun/stone on its PC (or its end) never reached
@@ -8917,7 +9108,7 @@ void coop_lite_ping(unsigned int now_ms)
                     memcpy(coop_owner_state[slot], st, sizeof(st));
                     coop_owner_state_valid[slot] = true;
                     coop_owner_state_ms[slot] = now_ms;
-                    tig_net_send_app(&pkt, sizeof(pkt), slot);
+                    coop_lite_pc_pos_tx(&pkt, COOP_PC_TX_APP, slot);
                 }
             }
         } else if (slot > 0) {
@@ -8942,11 +9133,11 @@ void coop_lite_ping(unsigned int now_ms)
                 coop_pose_force_active[slot] = true;
             }
             pkt.epoch = coop_pose_rx[slot].epoch;
-            tig_net_send_app_all(&pkt, sizeof(pkt));
+            coop_lite_pc_pos_tx(&pkt, COOP_PC_TX_APP_ALL, -1);
             coop_pose_force_serial[slot]++;
         } else {
             pkt.epoch = 0;
-            tig_net_send_pose_all(&pkt, sizeof(pkt));
+            coop_lite_pc_pos_tx(&pkt, COOP_PC_TX_POSE_ALL, -1);
         }
     }
 
@@ -18092,7 +18283,7 @@ static void coop_lite_client_pickup_tick(unsigned int now_ms)
     pos.seq = ++coop_own_pose_seq;
     coop_client_pos = pos;
     coop_client_pos_valid = true;
-    tig_net_send_app_all(&pos, sizeof(pos));
+    coop_lite_pc_pos_tx(&pos, COOP_PC_TX_APP_ALL, -1);
     for (i = 0; i < n; i++) {
         int64_t item = coop_lite_get_oid_obj(oids[i]);
 
@@ -18964,7 +19155,7 @@ static void coop_lite_client_door_tick(void)
     pos.seq = ++coop_own_pose_seq;
     coop_client_pos = pos;
     coop_client_pos_valid = true;
-    tig_net_send_app_all(&pos, sizeof(pos));
+    coop_lite_pc_pos_tx(&pos, COOP_PC_TX_APP_ALL, -1);
     for (i = 0; i < n; i++) {
         memset(&pkt, 0, sizeof(pkt));
         pkt.type = PACKET_COOP_DOOR_USE;

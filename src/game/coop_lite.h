@@ -53,10 +53,11 @@ extern "C" {
 #define PACKET_COOP_PROJECTILE_FX 164 /* PT77z: host -> clients missile flight visual */
 #define PACKET_COOP_AREA_KNOWN 165 /* PT78: known world-map areas, both ways (union) */
 #define PACKET_COOP_NPC_STATS 166 /* PT79: host party-follower build (level, stats, hp/fatigue pts) -> clients */
+#define PACKET_COOP_PC_POS_C 175 /* protocol 66: compact PC_POS, adaptive sync only */
 #define PACKET_COOP_NPC_POS_C 174 /* protocol 65: compact NPC_POS (35-byte entries), adaptive sync only */
 #define PACKET_COOP_TYPE_LIMIT 176 /* exclusive upper bound (168 = M3 PACKET_COOP_PING, 169 = M4 PACKET_COOP_TOWNMAP_FOG,
                                       170 = M5 PACKET_COOP_OVERWORLD_TRAVEL, 171-173 = M6 PACKET_COOP_SUBINST_*,
-                                      174-175 spare) */
+                                      175 used, 174 compact NPC_POS) */
 
 /* PC position broadcast interval (ms). */
 #define COOP_LITE_PC_POS_INTERVAL_MS 33u /* PT31: was 50; finer sampling of the engine's steps */
@@ -1217,7 +1218,8 @@ const char* coop_lite_bark_text(CoopTalkPolicy policy);
 /* Follower table handlers. */
 void coop_lite_handle_followers(PacketCoopFollowers* pkt);
 void coop_lite_handle_npc_pos(PacketCoopNpcPos* pkt);
-void coop_lite_handle_npc_pos_compact(const unsigned char* msg); /* protocol 65 */
+void coop_lite_handle_npc_pos_compact(const unsigned char* msg);
+void coop_lite_handle_pc_pos_compact(const unsigned char* msg); /* protocol 65 */
 void coop_lite_handle_party_state(PacketCoopPartyState* pkt);
 void coop_lite_handle_barter(PacketCoopBarter* pkt);
 void coop_lite_handle_roster(PacketCoopRoster* pkt);
