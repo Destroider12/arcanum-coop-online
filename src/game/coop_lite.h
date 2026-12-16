@@ -1963,6 +1963,7 @@ void coop_lite_handle_story_sync(PacketCoopStorySync* pkt);
 #define COOP_DIALOG_KIND_START 3 /* PT41 client->host: header + npc OID (24) in npc_name */
 #define COOP_DIALOG_KIND_CHOOSE 4 /* PT41 client->host: speaker's answer (line, vote_index; -1 = leave) */
 #define COOP_DIALOG_SPEAKER_AT 7 /* PT41: STATE votes[7] = speaking slot (0 = host) */
+#define COOP_DIALOG_EXCHANGE_BARTER_AT 0 /* T-47: ACT_EXCHANGE votes[0] = 1: merchant barter, not a follower */
 #define COOP_PARTY_TALK_MAX_HOST_DIST 1000 /* PT49: was 18; NPC resolved on the host = loaded */
 #define COOP_PARTY_TALK_MAX_DIST 5
 #define COOP_PARTY_TALK_INTERVAL_MS 1000u
@@ -2044,6 +2045,8 @@ bool coop_lite_client_party_talk(int64_t npc_obj, int64_t pc_obj);
 int64_t coop_lite_party_dialog_pc(void);
 /* PT80 host: the party dialog speaker picked "let's trade" with its own follower. */
 void coop_lite_party_dialog_exchange(int64_t pc_obj, int64_t npc_obj);
+/* T-47: the local player answers the open dialog panel (not just votes). */
+bool coop_lite_dialog_view_is_speaker(void);
 /* PT81 host: an NPC-started dialog with a client's PC runs as its party
    dialog (true = party state set; call _end after the start attempt). */
 bool coop_lite_host_npc_party_begin(int64_t pc_obj, int64_t npc_obj);

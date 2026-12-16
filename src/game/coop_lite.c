@@ -11467,6 +11467,7 @@ typedef struct CoopDialogSession {
     PacketCoopDialogState tx; /* what the host last published */
     unsigned int line;
     int exchange_pending; /* PT80: speaker slot, 0 = none */
+    bool exchange_barter; /* T-47: ...and it is a merchant's barter window */
     unsigned int choose_ms;
 } CoopDialogSession;
 
@@ -11568,29 +11569,43 @@ static int coop_dlg_route(int viewer)
 /* client: the NPC of the last party talk request, and a pending exchange */
 static uint8_t coop_party_talk_oid[24];
 static bool coop_party_exchange_open;
+static bool coop_party_exchange_barter; /* T-47: a merchant's barter, not a follower */
 
 void coop_lite_party_dialog_exchange(int64_t pc_obj, int64_t npc_obj)
 {
     int s = coop_dlg_session_of_pc(pc_obj);
+    int kind;
 
     if (!tig_net_is_active() || !tig_net_is_host() || s <= 0) {
         return;
     }
 #ifndef COOP_LITE_TEST_STUBS
-    if (!coop_lite_follower_exchange(pc_obj, npc_obj)) {
-        return;
-    }
+    /* T-47: Coop Middle talks to merchants through this dialog too; "show
+       me your wares" used to close it with no window on the client. */
+    kind = coop_middle_party_trade_kind(coop_lite_follower_exchange(pc_obj, npc_obj),
+        coop_lite_npc_is_merchant(npc_obj) && coop_lite_barter_partner_ok(pc_obj, npc_obj));
 #else
     (void)npc_obj;
+    kind = COOP_MIDDLE_PARTY_TRADE_EXCHANGE;
 #endif
+    if (kind == COOP_MIDDLE_PARTY_TRADE_NONE) {
+        return;
+    }
     coop_dlg_sessions[s].exchange_pending = s;
-    tig_debug_printf("CoopLite: party dialog: slot %d opens the exchange window with its follower\n", s);
+    coop_dlg_sessions[s].exchange_barter = kind == COOP_MIDDLE_PARTY_TRADE_BARTER;
+    tig_debug_printf("CoopLite: party dialog: slot %d opens %s\n", s,
+        kind == COOP_MIDDLE_PARTY_TRADE_BARTER ? "barter with the merchant" : "the exchange window with its follower");
 }
 
 static bool coop_dialog_is_speaker(void)
 {
     return coop_dialog_view.open && coop_dialog_view.votes[COOP_DIALOG_SPEAKER_AT] != 0
         && coop_dialog_view.votes[COOP_DIALOG_SPEAKER_AT] == sub_529520();
+}
+
+bool coop_lite_dialog_view_is_speaker(void)
+{
+    return coop_lite_is_client_role() && coop_dialog_is_speaker();
 }
 
 void coop_lite_set_dialog_view_hooks(void (*show)(const CoopDialogView* view), void (*close)(void),
@@ -11630,6 +11645,7 @@ static void coop_lite_dialog_reset(void)
     memset(coop_party_start_ms, 0, sizeof(coop_party_start_ms));
     coop_party_talk_sent = false;
     coop_party_exchange_open = false;
+    coop_party_exchange_barter = false;
     memset(coop_party_npc_ms, 0, sizeof(coop_party_npc_ms));
 }
 
@@ -11730,6 +11746,7 @@ static void coop_dlg_close_session(int s)
 
     if (!tig_net_is_active() || !tig_net_is_host() || !S->votes.open) {
         S->exchange_pending = 0;
+        S->exchange_barter = false;
         return;
     }
     S->votes.open = false;
@@ -11737,8 +11754,10 @@ static void coop_dlg_close_session(int s)
     if (S->exchange_pending >= 1 && S->exchange_pending <= 7) {
         S->tx.action = COOP_DIALOG_ACT_EXCHANGE;
         S->tx.votes[COOP_DIALOG_SPEAKER_AT] = (unsigned char)S->exchange_pending;
+        S->tx.votes[COOP_DIALOG_EXCHANGE_BARTER_AT] = S->exchange_barter ? 1 : 0;
     }
     S->exchange_pending = 0;
+    S->exchange_barter = false;
     /* Close the viewers of this session (and always its speaker). */
     depth = tig_net_local_suspend_pause();
     for (c = 1; c < 8; c++) {
@@ -12258,6 +12277,7 @@ void coop_lite_handle_dialog_state(PacketCoopDialogState* pkt)
         memset(&coop_dialog_view, 0, sizeof(coop_dialog_view));
         if (pkt->action == COOP_DIALOG_ACT_EXCHANGE && pkt->votes[COOP_DIALOG_SPEAKER_AT] == sub_529520()) {
             coop_party_exchange_open = true; /* opened from the client tick */
+            coop_party_exchange_barter = pkt->votes[COOP_DIALOG_EXCHANGE_BARTER_AT] == 1;
         }
         return;
     }
@@ -12269,8 +12289,8 @@ void coop_lite_handle_dialog_state(PacketCoopDialogState* pkt)
         if (coop_dialog_is_speaker()) {
             size_t n = strlen(coop_dialog_view.npc_name);
 
-            snprintf(coop_dialog_view.npc_name + n, sizeof(coop_dialog_view.npc_name) - n, "%s",
-                " - you answer (Esc: leave)");
+            snprintf(coop_dialog_view.npc_name + n, sizeof(coop_dialog_view.npc_name) - n, " - %s",
+                coop_lite_lang("ваш ответ / you answer"));
         }
     }
     if (coop_dialog_show_hook != NULL) {
@@ -21779,11 +21799,20 @@ static void coop_lite_client_exchange_tick(void)
     npc = coop_lite_get_oid_obj(coop_party_talk_oid);
     if (pc == OBJ_HANDLE_NULL || npc == OBJ_HANDLE_NULL || coop_inven_open_hook == NULL
         || critter_is_dead(npc) || critter_is_dead(pc)) {
-        tig_debug_printf("CoopLite: exchange: follower not found here - not opened\n");
+        tig_debug_printf("CoopLite: exchange: %s not found here - not opened\n",
+            coop_party_exchange_barter ? "merchant" : "follower");
         return;
     }
     name[0] = '\0';
     object_examine(npc, pc, name);
+    if (coop_party_exchange_barter) {
+        /* T-47: "show me your wares" in our host-run dialog. The barter
+           window asks the host (COOP_BARTER_OPEN), which re-checks the
+           merchant and range and does every buy / sell; never bind it. */
+        tig_debug_printf("CoopLite: exchange: opening barter with the merchant '%s'\n", name);
+        coop_inven_open_hook(pc, npc, 1 /* INVEN_UI_MODE_BARTER */);
+        return;
+    }
     if (critter_leader_get(npc) != pc && obj_field_int32_get(npc, OBJ_F_TYPE) == OBJ_TYPE_NPC
         && !coop_middle_shared_follower_ok(pc, npc) /* M4: another player's follower stays theirs */) {
         /* PT81 (review 1): the host checked that it follows us (ACT_EXCHANGE

@@ -1135,7 +1135,7 @@ static void cdv_draw(void)
             cdv_opt_y + index * cdv_lh, text_w, cdv_lh);
     }
 
-    cdv_write(cdv_font_hint, coop_lite_lang("Клик/V: голос / Click/V: vote"), CDV_PAD, cdv_opt_y + CDV_MAX_OPTIONS * cdv_lh, text_w,
+    cdv_write(cdv_font_hint, coop_lite_lang(coop_middle_dialog_hint(coop_lite_dialog_view_is_speaker())), CDV_PAD, cdv_opt_y + CDV_MAX_OPTIONS * cdv_lh, text_w,
         cdv_lh);
 }
 
@@ -1217,7 +1217,8 @@ static bool dialog_ui_party_choose(int slot, int option)
     }
     if (entry->field_1850 && entry->state.field_17E8 >= 3 && entry->state.field_17E8 != 4) {
         /* barter / charedit / map / schematic windows are the speaker's own
-           UI: close the party dialog (merchants are talked to locally). */
+           UI: close the party dialog. T-47: barter (with a follower or a
+           merchant) then opens on the speaker via ACT_EXCHANGE. */
         dialog_ui_end_dialog(entry->state.pc_obj, 0);
     }
     return true;

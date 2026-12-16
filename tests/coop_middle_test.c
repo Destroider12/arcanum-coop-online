@@ -3053,6 +3053,14 @@ static void test_pt426u_talk_and_written(void)
     CHECK(coop_middle_classify_client_talk(false, true, false) == (int)COOP_TALK_BARK);
     CHECK(coop_middle_dialog_filter_options(true));
     CHECK(!coop_middle_dialog_filter_options(false));
+    /* T-47: "show me your wares" in a client's host-run dialog */
+    CHECK(coop_middle_party_trade_kind(true, false) == COOP_MIDDLE_PARTY_TRADE_EXCHANGE);
+    CHECK(coop_middle_party_trade_kind(true, true) == COOP_MIDDLE_PARTY_TRADE_EXCHANGE);
+    CHECK(coop_middle_party_trade_kind(false, true) == COOP_MIDDLE_PARTY_TRADE_BARTER);
+    CHECK(coop_middle_party_trade_kind(false, false) == COOP_MIDDLE_PARTY_TRADE_NONE);
+    CHECK(strcmp(coop_lite_lang_pick(coop_middle_dialog_hint(true), false), "Click: answer, Esc: leave") == 0);
+    CHECK(strcmp(coop_lite_lang_pick(coop_middle_dialog_hint(false), false), "Click/V: vote") == 0);
+    CHECK(strstr(coop_lite_lang_pick(coop_middle_dialog_hint(true), true), "ответить") != NULL);
 
     coop_middle_talk_refuse_text(3, true, false, buf, sizeof(buf));
     CHECK(strstr(buf, "party leader must be close") != NULL);

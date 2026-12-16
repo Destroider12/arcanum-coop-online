@@ -73,6 +73,13 @@ static int test_codec(void)
     coop_dialog_fill_close(&g_pkt, 3, 7);
     CHECK(coop_dialog_wire_size(&g_pkt) == COOP_DIALOG_HDR_SIZE, "close is header only");
     CHECK(coop_dialog_packet_valid(&g_pkt, COOP_DIALOG_HDR_SIZE, true), "close valid");
+    g_pkt.action = COOP_DIALOG_ACT_EXCHANGE;
+    g_pkt.votes[COOP_DIALOG_SPEAKER_AT] = 2;
+    g_pkt.votes[COOP_DIALOG_EXCHANGE_BARTER_AT] = 1; /* T-47: merchant barter flag */
+    CHECK(coop_dialog_packet_valid(&g_pkt, COOP_DIALOG_HDR_SIZE, true), "exchange with the barter flag valid");
+    g_pkt.votes[COOP_DIALOG_EXCHANGE_BARTER_AT] = 0;
+    g_pkt.votes[COOP_DIALOG_SPEAKER_AT] = 0;
+    g_pkt.action = COOP_DIALOG_ACT_CLOSE;
     CHECK(!coop_dialog_packet_valid(&g_pkt, COOP_DIALOG_HDR_SIZE + 1, true), "close with trailing bytes");
     coop_dialog_view_from_packet(&g_view, &g_pkt);
     CHECK(!g_view.open, "close view not open");

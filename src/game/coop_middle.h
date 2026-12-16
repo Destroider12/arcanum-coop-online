@@ -551,6 +551,14 @@ bool coop_middle_lite_mode(void);
 int coop_middle_classify_client_talk(bool is_merchant, bool follows_other, bool lite);
 /* true: the client UI blanks story / quest options ("Only the party leader..."). Lite only. */
 bool coop_middle_dialog_filter_options(bool lite);
+/* T-47: what "let's trade" (dialog result 3) in a client's host-run dialog
+   opens on the speaker: COOP_MIDDLE_PARTY_TRADE_* (follower exchange wins). */
+#define COOP_MIDDLE_PARTY_TRADE_NONE 0
+#define COOP_MIDDLE_PARTY_TRADE_EXCHANGE 1
+#define COOP_MIDDLE_PARTY_TRADE_BARTER 2
+int coop_middle_party_trade_kind(bool follower, bool merchant_ok);
+/* T-47: the dialog panel's bottom hint, "RU / EN" (pass through coop_lite_lang). */
+const char* coop_middle_dialog_hint(bool speaker);
 /* Party-talk refuse lines (reason from coop_lite_party_talk_check / 5 = NPC missing). */
 void coop_middle_talk_refuse_text(int reason, bool lite, bool ru, char* buf, size_t sz);
 /* Client: SAP_USE was refused by the vanilla script gate; still open the book UI

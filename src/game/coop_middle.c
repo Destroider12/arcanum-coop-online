@@ -1977,6 +1977,20 @@ bool coop_middle_dialog_filter_options(bool lite)
     return lite;
 }
 
+int coop_middle_party_trade_kind(bool follower, bool merchant_ok)
+{
+    if (follower) {
+        return COOP_MIDDLE_PARTY_TRADE_EXCHANGE;
+    }
+    return merchant_ok ? COOP_MIDDLE_PARTY_TRADE_BARTER : COOP_MIDDLE_PARTY_TRADE_NONE;
+}
+
+const char* coop_middle_dialog_hint(bool speaker)
+{
+    /* The speaker's click is the answer itself (CHOOSE), not a vote. */
+    return speaker ? "Клик: ответить, Esc: выйти / Click: answer, Esc: leave" : "Клик/V: голос / Click/V: vote";
+}
+
 void coop_middle_talk_refuse_text(int reason, bool lite, bool ru, char* buf, size_t sz)
 {
     const char* en;
