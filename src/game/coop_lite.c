@@ -2708,6 +2708,11 @@ bool coop_lite_pc_pos_plausible(int pkt_map, int cur_map, int64_t step_tiles,
     return pkt_art_type == cur_art_type;
 }
 
+/* Gap after which a resumed motion starts a new ring (PT32). Protocol 64:
+   the client raises it with the adaptive playout delay, so samples that are
+   still waiting in the buffer are not thrown away after a loss burst. */
+unsigned int coop_interp_stale_ms = COOP_INTERP_DELAY_MS * 2u;
+
 void coop_interp_reset(CoopInterpRing* ring)
 {
     memset(ring, 0, sizeof(*ring));
@@ -2729,7 +2734,7 @@ bool coop_interp_push(CoopInterpRing* ring, const CoopInterpSample* sample, int6
        interpolating / holding across a gap of seconds. The duplicate return
        above only takes an unchanged pose, a resumed step gets here. */
     if (ring->n == 0 || step_tiles > 1 || step_tiles < 0
-        || (unsigned int)(sample->t_ms - ring->s[ring->n - 1].t_ms) > COOP_INTERP_DELAY_MS * 2u) {
+        || (unsigned int)(sample->t_ms - ring->s[ring->n - 1].t_ms) > coop_interp_stale_ms) {
         ring->s[0] = *sample;
         ring->n = 1;
         return false;
@@ -9176,7 +9181,9 @@ void coop_lite_handle_pc_pos(PacketCoopPcPos* pkt)
 
         /* PT28 item 4: a stand pose ends the move: snap to it now, no
            smooth tail behind the delay. */
-        if (tig_art_id_anim_get((tig_art_id_t)pkt->art_id) == TIG_ART_ANIM_STAND) {
+        if (tig_art_id_anim_get((tig_art_id_t)pkt->art_id) == TIG_ART_ANIM_STAND
+            && !(coop_net_predict_enabled() && ring->n > 0
+                 && (unsigned int)(smp.t_ms - ring->s[ring->n - 1].t_ms) <= coop_interp_stale_ms)) {
             ring->s[0] = smp;
             ring->n = 1;
             coop_lite_apply_pc_pos(obj, pkt);
@@ -13399,8 +13406,17 @@ static void coop_lite_client_interp_tick(unsigned int now_ms)
                 }
             }
         }
+        if (coop_net_predict_enabled()) {
+            /* Protocol 64: the stale-gap limit follows the playout delay. */
+            unsigned int d = coop_net_playout_delay(&coop_playout[slot], now_ms);
+
+            coop_interp_stale_ms = d + 2u * COOP_INTERP_DELAY_MS > 2u * COOP_INTERP_DELAY_MS
+                ? d + 2u * COOP_INTERP_DELAY_MS : 2u * COOP_INTERP_DELAY_MS;
+        } else {
+            coop_interp_stale_ms = 2u * COOP_INTERP_DELAY_MS;
+        }
         kind = coop_interp_pick(ring,
-            now_ms - (coop_net_predict_enabled() ? coop_net_playout_delay(&coop_playout[slot], now_ms) : COOP_INTERP_DELAY_MS),
+            now_ms - (coop_net_predict_enabled() ? coop_playout[slot].delay_ms : COOP_INTERP_DELAY_MS),
             &ia, &ib, &num, &den);
         if (kind == 0) {
             continue;

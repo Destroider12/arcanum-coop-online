@@ -140,7 +140,11 @@ int main(void)
     for (now = 1000u; now < 3000u; now += 50u) {
         iv = coop_net_cc_update(&cc, now, 100u, 20u);
     }
-    CHECK(iv > 33u, "heavy loss backs off");
+    CHECK(iv == 33u, "random loss without queueing keeps the base rate");
+    for (; now < 6000u; now += 50u) {
+        iv = coop_net_cc_update(&cc, now, 100u + (now - 3000u) / 4u, 20u);
+    }
+    CHECK(iv > 33u, "loss together with a growing queue backs off");
     CHECK(coop_net_cc_update(&cc, now, 0u, 0u) == cc.interval_ms, "no RTT yet: unchanged");
 
     /* Traffic classes match the packet ids. */
