@@ -10999,8 +10999,22 @@ void coop_lite_handle_critter_effects(PacketCoopCritterEffects* pkt)
     causes = pkt->data + n;
     multiplayer_lock();
     coop_lite_apply_begin();
-    obj_arrayfield_length_set(obj, OBJ_F_CRITTER_EFFECTS_IDX, 0);
-    obj_arrayfield_length_set(obj, OBJ_F_CRITTER_EFFECT_CAUSE_IDX, 0);
+    /* T-41: length_set(fld, k) removes key k only, never truncates (PT54d).
+       Clearing key 0 left the old tail: an effect the host removed (e.g.
+       Haste ended by a refused recast) stayed on the client forever. */
+    {
+        static const int flds[2] = { OBJ_F_CRITTER_EFFECTS_IDX, OBJ_F_CRITTER_EFFECT_CAUSE_IDX };
+        int f;
+
+        for (f = 0; f < 2; f++) {
+            int old_n = obj_arrayfield_length_get(obj, flds[f]);
+            int k;
+
+            for (k = (old_n > 0 ? old_n : 0) + 256 - 1; k >= 0; k--) {
+                obj_arrayfield_length_set(obj, flds[f], k);
+            }
+        }
+    }
     for (i = 0; i < n; i++) {
         obj_arrayfield_uint32_set(obj, OBJ_F_CRITTER_EFFECTS_IDX, i, effects[i]);
         obj_arrayfield_uint32_set(obj, OBJ_F_CRITTER_EFFECT_CAUSE_IDX, i, causes[i]);
