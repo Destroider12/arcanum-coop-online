@@ -826,6 +826,7 @@ int sub_4B3170(CombatContext* combat)
 
         sound_id = sfx_item_sound(combat->weapon_obj, combat->attacker_obj, combat->target_obj, WEAPON_SOUND_OUT_OF_AMMO);
         gsound_play_sfx_on_obj(sound_id, 1, combat->attacker_obj);
+        coop_lite_host_npc_sound(sound_id, combat->attacker_obj); /* T-50: out-of-ammo click, same as PT28 hit/miss */
 
         if (obj_field_int32_get(combat->attacker_obj, OBJ_F_TYPE) == OBJ_TYPE_NPC) {
             ai_switch_weapon(combat->attacker_obj);
@@ -838,6 +839,10 @@ int sub_4B3170(CombatContext* combat)
 
     sound_id = sfx_item_sound(combat->weapon_obj, combat->attacker_obj, combat->target_obj, WEAPON_SOUND_USE);
     gsound_play_sfx_on_obj(sound_id, 1, combat->attacker_obj);
+    /* T-50: the weapon's use sound (swing whoosh, gunshot, bowstring) only
+       played where combat resolves, the host: a client never heard its own
+       (or any nearby) swing/shot. Same forwarding as the PT28 hit/miss. */
+    coop_lite_host_npc_sound(sound_id, combat->attacker_obj);
 
     bool is_melee = true;
     if ((combat->flags & CF_RANGED) != 0
