@@ -7133,6 +7133,22 @@ static void coop_lite_npc_apply(int64_t obj, const PacketCoopNpcPosEntry* e)
         return;
     }
     coop_diag.npc_rx++;
+    /* T-45: a copy destroyed here while the host still has the NPC can
+       never come back (Packet70 / NPC_REQ skip a known OID) and is drawn
+       nowhere: an invisible attacker. Say so (rate-limited). */
+    if ((obj_field_int32_get(obj, OBJ_F_FLAGS) & OF_DESTROYED) != 0) {
+        static unsigned int warn_ms;
+
+        if (warn_ms == 0 || coop_lite_interval_elapsed(warn_ms, coop_obj_now_ms, 5000u)) {
+            char oid_str[80];
+
+            warn_ms = coop_obj_now_ms != 0 ? coop_obj_now_ms : 1;
+            coop_oid_str(oid_str, obj_get_id(obj));
+            tig_debug_printf("CoopLite: NPC_POS: %s is destroyed here but alive on the host (proto %d)\n",
+                oid_str, sub_49B290(obj));
+        }
+        return;
+    }
     /* PT26: NPC_POS only lists what the host shows (object lists skip
        OF_OFF): one a script switched on stayed hidden here. */
     if ((obj_field_int32_get(obj, OBJ_F_FLAGS) & OF_OFF) != 0) {
@@ -17747,8 +17763,11 @@ again:
             }
             if (obj_field_int32_get(obj, OBJ_F_TYPE) == OBJ_TYPE_NPC) {
                 /* PT31: an NPC in reach the host did not list is gone there
-                   (corpse decayed, destroyed): a stale copy from our save. */
-                if (!coop_world_npc_seen->overflow
+                   (corpse decayed, destroyed): a stale copy from our save.
+                   T-45: or it only walked out of NPC_POS range and its copy
+                   stood still here - hidden below, not destroyed. One
+                   already hidden stays as it is. */
+                if ((flags & OF_OFF) == 0 && !coop_world_npc_seen->overflow
                     && coop_world_prune_in_scope(obj_field_int64_get(obj, OBJ_F_LOCATION), center)) {
                     oid = obj_get_id(obj);
                     if (!coop_oid_set_has(coop_world_npc_seen, (const uint8_t*)&oid) && num < 2048) {
@@ -17794,6 +17813,14 @@ again:
             tig_debug_printf("CoopLite: world: door gone on the host (bashed/destroyed) - removed here\n");
         } else if (obj_field_int32_get(doomed[i], OBJ_F_TYPE) == OBJ_TYPE_SCENERY) {
             tig_debug_printf("CoopLite: world: scenery gone on the host (broken/destroyed) - removed here\n");
+        } else if (obj_field_int32_get(doomed[i], OBJ_F_TYPE) == OBJ_TYPE_NPC) {
+            /* T-45: an unlisted NPC may still live on the host (it walked
+               out of NPC_POS range; a guard came back for us). A destroyed
+               copy never returns - Packet70 / NPC_REQ skip a known OID -
+               and its host's swings hit us from nowhere. OF_OFF hides it
+               the same; NPC_POS or the next listing switches it back on. */
+            object_flags_set(doomed[i], OF_OFF);
+            continue;
         }
         object_destroy(doomed[i]);
     }
