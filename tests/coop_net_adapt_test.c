@@ -176,6 +176,8 @@ int main(void)
     CHECK(coop_net_traffic_class(PACKET_COOP_AREA_KNOWN) == 1, "area = state");
     CHECK(coop_net_traffic_class(PACKET_COOP_NPC_STATS) == 1, "npc stats = state");
     CHECK(coop_net_traffic_class(PACKET_COOP_PC_STATS) == 0, "pc stats = event");
+    CHECK(coop_net_traffic_class(PACKET_COOP_PC_POS) == 2, "pc pos = unsequenced pose");
+    CHECK(coop_net_traffic_class(PACKET_COOP_PC_POS_C) == 2, "compact pc pos = unsequenced pose");
     CHECK(coop_net_traffic_class(PACKET_COOP_SESSION_SYNC) == 0, "session = event");
     CHECK(coop_net_traffic_class(PACKET_COOP_PC_POS) == 2, "pose: unsequenced class");
     CHECK(coop_net_traffic_class(PACKET_COOP_NPC_POS) == 0, "NPC poses stay sequenced (no seq guard)");

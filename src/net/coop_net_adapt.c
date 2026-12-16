@@ -263,6 +263,7 @@ int coop_net_traffic_class(int type)
         return 1;
     case 132: /* PACKET_COOP_PC_POS (unreliable ones): unsequenced, the
                  receiver orders by seq / t_send */
+    case 175: /* PACKET_COOP_PC_POS_C (protocol 66): the same, compact */
         return 2;
     default:
         return 0;
