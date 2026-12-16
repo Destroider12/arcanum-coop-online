@@ -6634,6 +6634,15 @@ static void coop_lite_host_send_npc_pos(unsigned int now_ms)
                     unsigned int keyframe = anim_is_idle(node->obj) ? COOP_NPC_KEYFRAME_IDLE_MS
                                                                      : COOP_NPC_KEYFRAME_MS;
 
+                    /* Phase 2: the state is unchanged here (otherwise it
+                       would have been forced above), so the slow idle
+                       refresh is enough even if the anim is not idle
+                       (12 standing NPCs were refreshed every 2 s). The
+                       300 ms repeat above still heals a lost change. */
+                    if (coop_net_adaptive_enabled()) {
+                        keyframe = COOP_NPC_KEYFRAME_IDLE_MS;
+                    }
+
                     /* pt412u: NPC_POS is unreliable - the last state of a
                        forced send (death, a stop) goes once more 300 ms on. */
                     if ((c->again_mask & in_range) != 0
@@ -10458,7 +10467,10 @@ static void coop_lite_host_pc_stats_tick(unsigned int now_ms)
     int slot;
     bool roster_changed = false;
 
-    if (!coop_lite_interval_elapsed(coop_pcs_ms, now_ms, 500u)) {
+    /* Phase 2: adaptive sync checks the builds every 100 ms instead of
+       500 ms, so a change reaches the clients up to 400 ms sooner. Sends
+       are still change-triggered (signature), so traffic is unchanged. */
+    if (!coop_lite_interval_elapsed(coop_pcs_ms, now_ms, coop_net_adaptive_enabled() ? 100u : 500u)) {
         return;
     }
     coop_pcs_ms = now_ms;
@@ -10612,7 +10624,8 @@ static void coop_lite_host_critter_effects_tick(unsigned int now_ms)
     if (!tig_net_is_active() || !tig_net_is_host()) {
         return;
     }
-    if (!coop_lite_interval_elapsed(coop_fx_ms, now_ms, 500u)) {
+    /* Phase 2: adaptive sync polls effects every 100 ms (was 500 ms). */
+    if (!coop_lite_interval_elapsed(coop_fx_ms, now_ms, coop_net_adaptive_enabled() ? 100u : 500u)) {
         return;
     }
     coop_fx_ms = now_ms;
