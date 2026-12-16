@@ -13245,10 +13245,21 @@ void coop_lite_handle_barter(PacketCoopBarter* pkt)
        merchant and the stock is identified. */
     store = coop_lite_store_of(npc);
     if (store != OBJ_HANDLE_NULL) {
-        int amt = item_gold_get(store);
+        /* T-49: item_gold_get(store) is always 0 (item_gold_obj looks the
+           container's gold up by the description id BP_GOLD instead of the
+           gold prototype), so the store's gold never reached the merchant.
+           Move every gold pile the way inven_ui's sub_572640 does. */
+        int64_t gold_proto = sub_468570(OBJ_TYPE_GOLD);
+        int64_t gold_obj = sub_462540(store, gold_proto, 0);
+        int guard = 0;
 
-        if (amt > 0) {
-            item_gold_transfer(store, npc, amt, OBJ_HANDLE_NULL);
+        while (gold_obj != OBJ_HANDLE_NULL && guard++ < 64) {
+            int amt = item_gold_get(gold_obj);
+
+            if (amt <= 0 || !item_gold_transfer(store, npc, amt, gold_obj)) {
+                break;
+            }
+            gold_obj = sub_462540(store, gold_proto, 0);
         }
     }
     if (critter_pc_leader_get(npc) == OBJ_HANDLE_NULL) {
