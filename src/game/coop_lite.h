@@ -2103,6 +2103,10 @@ void coop_lite_dialog_sessions_close_all(bool end_entries);
 /* Client (viewer UI): vote for an option, again to clear. false: refused. */
 bool coop_lite_client_dialog_vote(int option);
 /* UI side registers: show/refresh the panel, close it, refresh the host's markers. */
+/* T-48: the Coop Middle speaker's native dialog window (ui/coop_middle_ui.c).
+   show: open or update for the host's state (false = could not, use the panel). */
+void coop_lite_set_native_dialog_hooks(bool (*show)(const CoopDialogView* view, int64_t npc_obj), void (*close)(void),
+    bool (*is_open)(void));
 void coop_lite_set_dialog_view_hooks(void (*show)(const CoopDialogView* view), void (*close)(void),
     void (*host_refresh)(void));
 

@@ -1052,6 +1052,11 @@ static void start_game(void)
     if (!GetPrivateProfileIntA("net", "predict", 1, g_ini)) {
         SetEnvironmentVariableA("ARCANUM_COOP_PREDICT", "0");
     }
+    /* Protocol 68 (T-48): [ui] native_dialog=0 keeps the old top-right dialog
+       panel for a client's host-run dialogs instead of the game's own window. */
+    if (!GetPrivateProfileIntA("ui", "native_dialog", 1, g_ini)) {
+        SetEnvironmentVariableA("ARCANUM_COOP_NATIVE_DIALOG", "0");
+    }
     g_autoload_next = false;
     if (steam) {
         char dll[MAX_PATH];

@@ -23,6 +23,7 @@
 #include "game/tb.h"
 #include "ui/broadcast_ui.h"
 #include "ui/charedit_ui.h"
+#include "ui/coop_middle_ui.h"
 #include "ui/intgame.h"
 #include "ui/inven_ui.h"
 #include "ui/schematic_ui.h"
@@ -377,13 +378,14 @@ bool dialog_ui_is_local_pc_in_dialog(void)
     /* PT67: never leave the dialog filter installed without a dialog. */
     if (tig_net_is_coop_enabled()
         && coop_lite_dialog_ui_orphaned(intgame_dialog_is_active(),
-            sub_567420(OBJ_HANDLE_NULL)->field_1850 && dialog_ui_local_pc_dialog_active,
+            (sub_567420(OBJ_HANDLE_NULL)->field_1850 && dialog_ui_local_pc_dialog_active)
+                || coop_middle_ui_native_dialog_open() /* T-48 */,
             intgame_mode_get() == INTGAME_MODE_MAIN)) {
         tig_debug_printf("DialogUI: PT67 orphaned dialog filter removed (mode %d)\n", (int)intgame_mode_get());
         intgame_dialog_end();
         dialog_ui_local_pc_dialog_active = false;
     }
-    return dialog_ui_local_pc_dialog_active;
+    return dialog_ui_local_pc_dialog_active || coop_middle_ui_native_dialog_open();
 }
 
 // 0x567A20
@@ -724,6 +726,14 @@ void dialog_ui_speech_start(int64_t npc_obj, int64_t pc_obj, int speech_id)
     if (tig_file_exists(path, NULL)) {
         dialog_ui_speech_handle = gsound_play_voice(path, 0);
     }
+}
+
+/* T-48: the client's native co-op dialog window plays the host's voice id
+   (stop the previous line first; -1 = just stop). */
+void dialog_ui_coop_speech(int64_t npc_obj, int64_t pc_obj, int speech_id)
+{
+    dialog_ui_speech_stop();
+    dialog_ui_speech_start(npc_obj, pc_obj, speech_id);
 }
 
 // 0x5689B0

@@ -11503,6 +11503,10 @@ static bool coop_dialog_rx_seen;
 static unsigned int coop_dialog_vote_ms;
 static bool coop_dialog_vote_sent;
 static void (*coop_dialog_show_hook)(const CoopDialogView* view);
+/* T-48: native dialog window of the speaking client */
+static bool (*coop_native_dlg_show_hook)(const CoopDialogView* view, int64_t npc_obj);
+static void (*coop_native_dlg_close_hook)(void);
+static bool (*coop_native_dlg_open_hook)(void);
 static void (*coop_dialog_close_hook)(void);
 static void (*coop_dialog_host_refresh_hook)(void);
 static unsigned int coop_party_start_ms[8];
@@ -11624,6 +11628,21 @@ bool coop_lite_dialog_view_is_speaker(void)
     return coop_lite_is_client_role() && coop_dialog_is_speaker();
 }
 
+void coop_lite_set_native_dialog_hooks(bool (*show)(const CoopDialogView* view, int64_t npc_obj), void (*close)(void),
+    bool (*is_open)(void))
+{
+    coop_native_dlg_show_hook = show;
+    coop_native_dlg_close_hook = close;
+    coop_native_dlg_open_hook = is_open;
+}
+
+static void coop_native_dlg_close(void)
+{
+    if (coop_native_dlg_open_hook != NULL && coop_native_dlg_open_hook() && coop_native_dlg_close_hook != NULL) {
+        coop_native_dlg_close_hook();
+    }
+}
+
 void coop_lite_set_dialog_view_hooks(void (*show)(const CoopDialogView* view), void (*close)(void),
     void (*host_refresh)(void))
 {
@@ -11639,6 +11658,7 @@ static void coop_lite_dialog_reset(void)
     int s;
 
     coop_dlg_ready = true;
+    coop_native_dlg_close(); /* T-48 */
     if (coop_dialog_view.open && coop_dialog_close_hook != NULL) {
         coop_dialog_close_hook();
     }
@@ -12299,6 +12319,7 @@ void coop_lite_handle_dialog_state(PacketCoopDialogState* pkt)
     coop_dialog_rx_seen = true;
     coop_dialog_rx_seq = pkt->seq;
     if (pkt->action == COOP_DIALOG_ACT_CLOSE || pkt->action == COOP_DIALOG_ACT_EXCHANGE) {
+        coop_native_dlg_close(); /* T-48 */
         if (coop_dialog_view.open && coop_dialog_close_hook != NULL) {
             coop_dialog_close_hook();
         }
@@ -12321,6 +12342,23 @@ void coop_lite_handle_dialog_state(PacketCoopDialogState* pkt)
                 coop_lite_lang("ваш ответ / you answer"));
         }
     }
+    /* T-48: the speaker (Coop Middle) gets the game's own dialog window; the
+       host still runs the dialog, the window only sends CHOOSE. */
+    if (coop_native_dlg_show_hook != NULL
+        && coop_middle_native_dialog_use(coop_middle_lite_mode(), coop_dialog_is_speaker(),
+            coop_middle_native_dialog_switch(coop_lite_env("ARCANUM_COOP_NATIVE_DIALOG")), coop_dialog_view.npc_oid)) {
+        int64_t npc = coop_lite_get_oid_obj(coop_dialog_view.npc_oid);
+
+        if (npc != OBJ_HANDLE_NULL && coop_native_dlg_show_hook(&coop_dialog_view, npc)) {
+            if (coop_dialog_close_hook != NULL) {
+                coop_dialog_close_hook(); /* never both */
+            }
+            return;
+        }
+        tig_debug_printf("CoopMiddle: dialog: native window unavailable (npc %s) - vote panel\n",
+            npc != OBJ_HANDLE_NULL ? "found" : "unknown here");
+    }
+    coop_native_dlg_close();
     if (coop_dialog_show_hook != NULL) {
         coop_dialog_show_hook(&coop_dialog_view);
     }

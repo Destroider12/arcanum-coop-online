@@ -49,6 +49,9 @@ void coop_middle_ui_sleep_consent_close(void);
    consumed. The pause banner and the pings draw in coop_middle_ui_draw. */
 bool coop_middle_ui_world_event(TigMessage* msg);
 
+/* T-48: the speaking client's native dialog window for a host-run dialog. */
+bool coop_middle_ui_native_dialog_open(void);
+
 #ifdef __cplusplus
 }
 #endif

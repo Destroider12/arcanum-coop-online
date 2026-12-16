@@ -559,6 +559,12 @@ bool coop_middle_dialog_filter_options(bool lite);
 int coop_middle_party_trade_kind(bool follower, bool merchant_ok);
 /* T-47: the dialog panel's bottom hint, "RU / EN" (pass through coop_lite_lang). */
 const char* coop_middle_dialog_hint(bool speaker);
+/* T-48: ARCANUM_COOP_NATIVE_DIALOG (NULL/empty = on; 0/off/no/false = off). */
+bool coop_middle_native_dialog_switch(const char* env_value);
+/* T-48: show a host-run dialog in the game's own dialog window on this client?
+   Coop Middle only, the speaker only (watchers keep the vote panel), switch on,
+   the state names the NPC (protocol 68 OID not all zero). */
+bool coop_middle_native_dialog_use(bool lite, bool speaker, bool switch_on, const unsigned char* oid24);
 /* Party-talk refuse lines (reason from coop_lite_party_talk_check / 5 = NPC missing). */
 void coop_middle_talk_refuse_text(int reason, bool lite, bool ru, char* buf, size_t sz);
 /* Client: SAP_USE was refused by the vanilla script gate; still open the book UI

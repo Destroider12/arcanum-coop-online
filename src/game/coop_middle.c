@@ -1985,6 +1985,30 @@ int coop_middle_party_trade_kind(bool follower, bool merchant_ok)
     return merchant_ok ? COOP_MIDDLE_PARTY_TRADE_BARTER : COOP_MIDDLE_PARTY_TRADE_NONE;
 }
 
+bool coop_middle_native_dialog_switch(const char* v)
+{
+    if (v == NULL || v[0] == '\0') {
+        return true;
+    }
+    return !(strcmp(v, "0") == 0 || strcmp(v, "off") == 0 || strcmp(v, "no") == 0 || strcmp(v, "false") == 0
+        || strcmp(v, "OFF") == 0 || strcmp(v, "NO") == 0 || strcmp(v, "FALSE") == 0);
+}
+
+bool coop_middle_native_dialog_use(bool lite, bool speaker, bool switch_on, const unsigned char* oid24)
+{
+    int i;
+
+    if (lite || !speaker || !switch_on || oid24 == NULL) {
+        return false;
+    }
+    for (i = 0; i < 24; i++) {
+        if (oid24[i] != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 const char* coop_middle_dialog_hint(bool speaker)
 {
     /* The speaker's click is the answer itself (CHOOSE), not a vote. */

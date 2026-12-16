@@ -3053,6 +3053,23 @@ static void test_pt426u_talk_and_written(void)
     CHECK(coop_middle_classify_client_talk(false, true, false) == (int)COOP_TALK_BARK);
     CHECK(coop_middle_dialog_filter_options(true));
     CHECK(!coop_middle_dialog_filter_options(false));
+    /* T-48: native dialog window switch and decision */
+    {
+        unsigned char oid[24];
+
+        memset(oid, 0, sizeof(oid));
+        CHECK(coop_middle_native_dialog_switch(NULL) && coop_middle_native_dialog_switch(""));
+        CHECK(coop_middle_native_dialog_switch("1") && coop_middle_native_dialog_switch("on"));
+        CHECK(!coop_middle_native_dialog_switch("0") && !coop_middle_native_dialog_switch("off")
+            && !coop_middle_native_dialog_switch("no") && !coop_middle_native_dialog_switch("false"));
+        CHECK(!coop_middle_native_dialog_use(false, true, true, oid)); /* no OID: panel */
+        oid[23] = 7;
+        CHECK(coop_middle_native_dialog_use(false, true, true, oid));
+        CHECK(!coop_middle_native_dialog_use(true, true, true, oid)); /* Lite unchanged */
+        CHECK(!coop_middle_native_dialog_use(false, false, true, oid)); /* watchers keep the panel */
+        CHECK(!coop_middle_native_dialog_use(false, true, false, oid)); /* kill switch */
+        CHECK(!coop_middle_native_dialog_use(false, true, true, NULL));
+    }
     /* T-47: "show me your wares" in a client's host-run dialog */
     CHECK(coop_middle_party_trade_kind(true, false) == COOP_MIDDLE_PARTY_TRADE_EXCHANGE);
     CHECK(coop_middle_party_trade_kind(true, true) == COOP_MIDDLE_PARTY_TRADE_EXCHANGE);

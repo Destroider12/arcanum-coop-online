@@ -17,5 +17,6 @@ void dialog_ui_notify_dialog_started(int64_t obj);
 void sub_5681C0(int64_t pc_obj, int64_t npc_obj);
 void dialog_ui_float_line(int64_t npc_obj, int64_t pc_obj, const char* str, int speech_id);
 void dialog_ui_notify_object_destroyed(int64_t obj);
+void dialog_ui_coop_speech(int64_t npc_obj, int64_t pc_obj, int speech_id); /* T-48 */
 
 #endif /* ARCANUM_UI_DIALOG_UI_H_ */

@@ -38,7 +38,10 @@
 #include "tig/rect.h"
 #include "tig/video.h"
 #include "tig/window.h"
+#include "game/tb.h"
+#include "ui/broadcast_ui.h"
 #include "ui/dialog_ui.h"
+#include "ui/tb_ui.h"
 #include "ui/follower_ui.h"
 #include "ui/intgame.h"
 #include "ui/inven_ui.h"
@@ -1969,8 +1972,137 @@ static void coop_mid_ui_tick(unsigned int now_ms)
     coop_mid_ui_panels_tick();
 }
 
+/* ---- T-48: native dialog window for a host-run (party) dialog ----------------
+   The host runs the dialog engine for our PC; we only show its state in the
+   game's own dialog window (intgame_dialog_*, NPC text bubble, portrait /
+   examine line, voice) and send the answer as CHOOSE. No dialog script or
+   dialog_ui_process_option ever runs here. */
+static bool cmu_dlg_open;
+static ObjectID cmu_dlg_npc;
+static unsigned int cmu_dlg_line;
+static int cmu_dlg_num;
+static char cmu_dlg_opts[COOP_DIALOG_MAX_OPTIONS][COOP_DIALOG_OPT_MAX];
+
+static int64_t cmu_dlg_npc_obj(void)
+{
+    return cmu_dlg_open ? obj_pool_perm_lookup(cmu_dlg_npc) : OBJ_HANDLE_NULL;
+}
+
+bool coop_middle_ui_native_dialog_open(void)
+{
+    if (cmu_dlg_open && !intgame_dialog_is_active()) {
+        cmu_dlg_open = false; /* someone ended the dialog mode under us */
+    }
+    return cmu_dlg_open;
+}
+
+static void cmu_dlg_close(void)
+{
+    int64_t npc = cmu_dlg_npc_obj();
+
+    if (!cmu_dlg_open) {
+        return;
+    }
+    cmu_dlg_open = false;
+    if (intgame_dialog_is_active()) {
+        intgame_dialog_end();
+    }
+    if (npc != OBJ_HANDLE_NULL) {
+        tb_expire_in(npc, TB_EXPIRE_DEFAULT);
+    }
+    dialog_ui_coop_speech(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL, -1);
+    tig_debug_printf("CoopMiddle: dialog: native window closed\n");
+}
+
+static bool cmu_dlg_filter(TigMessage* msg)
+{
+    int option;
+
+    if (msg->type == TIG_MESSAGE_KEYBOARD && msg->data.keyboard.pressed
+        && msg->data.keyboard.scancode == SDL_SCANCODE_ESCAPE) {
+        if (!coop_lite_client_dialog_leave()) {
+            cmu_dlg_close(); /* no longer the speaker: nothing to tell the host */
+        }
+        return true;
+    }
+    /* Enter opens the chat, as in the host's own dialog (PT77d). */
+    switch (coop_lite_dialog_chat_route(true, textedit_ui_is_focused(), msg->type == TIG_MESSAGE_KEYBOARD,
+        msg->type == TIG_MESSAGE_TEXT_INPUT,
+        msg->type == TIG_MESSAGE_KEYBOARD && msg->data.keyboard.pressed && msg->data.keyboard.key == SDLK_RETURN)) {
+    case 1:
+        broadcast_ui_open();
+        return true;
+    case 2:
+        textedit_ui_process_message(msg);
+        return true;
+    default:
+        break;
+    }
+    option = intgame_dialog_get_option(msg);
+    if (option < 0 || option >= cmu_dlg_num) {
+        sub_5517A0(msg);
+        return true;
+    }
+    if (coop_lite_client_dialog_vote(option)) {
+        int64_t pc = player_get_local_pc_obj();
+
+        if (pc != OBJ_HANDLE_NULL) {
+            tb_add(pc, TB_TYPE_GREEN, cmu_dlg_opts[option]); /* our answer, as the game shows it */
+            tb_expire_in(pc, TB_EXPIRE_DEFAULT);
+        }
+    }
+    return true;
+}
+
+static bool cmu_dlg_show(const CoopDialogView* view, int64_t npc)
+{
+    int64_t pc = player_get_local_pc_obj();
+    char str[2000];
+    int i;
+
+    if (pc == OBJ_HANDLE_NULL || npc == OBJ_HANDLE_NULL || view == NULL || !view->open) {
+        return false;
+    }
+    if (cmu_dlg_open && !intgame_dialog_is_active()) {
+        cmu_dlg_open = false;
+    }
+    if (!cmu_dlg_open) {
+        if (intgame_dialog_is_active() || intgame_mode_get() != INTGAME_MODE_MAIN) {
+            return false; /* another window / dialog is up: the panel shows it */
+        }
+        if (!intgame_dialog_begin(cmu_dlg_filter)) {
+            return false;
+        }
+        cmu_dlg_open = true;
+        cmu_dlg_line = 0;
+        if (!intgame_is_compact_interface()) {
+            str[0] = '\0';
+            sub_57CD60(pc, npc, str);
+            intgame_examine_object(pc, npc, str);
+            object_hover_obj_set(npc);
+        }
+        tig_debug_printf("CoopMiddle: dialog: native window opened\n");
+    }
+    cmu_dlg_npc = obj_get_id(npc);
+    if (view->line != cmu_dlg_line) {
+        cmu_dlg_line = view->line;
+        tb_remove(npc);
+        tb_add(npc, TB_TYPE_WHITE, view->reply);
+        tb_expire_in(npc, TB_EXPIRE_NEVER);
+        dialog_ui_coop_speech(npc, pc, view->speech_id);
+    }
+    cmu_dlg_num = view->num_options;
+    intgame_dialog_clear();
+    for (i = 0; i < view->num_options && i < COOP_DIALOG_MAX_OPTIONS; i++) {
+        memcpy(cmu_dlg_opts[i], view->options[i], sizeof(cmu_dlg_opts[i]));
+        intgame_dialog_set_option(i, cmu_dlg_opts[i]);
+    }
+    return true;
+}
+
 bool coop_middle_ui_init(GameInitInfo* init_info)
 {
+    coop_lite_set_native_dialog_hooks(cmu_dlg_show, cmu_dlg_close, coop_middle_ui_native_dialog_open);
     coop_mid_ui_set_iso(init_info != NULL ? init_info->iso_window_handle : TIG_WINDOW_HANDLE_INVALID);
     coop_middle_set_ui_tick(coop_mid_ui_tick);
     coop_middle_set_sleep_consent(coop_mid_sleep_consent_open, coop_middle_ui_sleep_consent_close);
@@ -2022,6 +2154,7 @@ void coop_middle_ui_exit(void)
 
 void coop_middle_ui_reset(void)
 {
+    cmu_dlg_close(); /* T-48 */
     coop_middle_trade_local_end();
     coop_mid_ui_panels_reset();
     if (!coop_mid_ui_inited) {
