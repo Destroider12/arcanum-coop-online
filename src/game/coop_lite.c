@@ -6587,6 +6587,7 @@ static void coop_lite_npc_entry_expand(const unsigned char* b, PacketCoopNpcPosE
     e->fatigue_damage = (int16_t)(uint16_t)coop_npc_get(b + 33, 2);
 }
 
+static bool coop_npc_expanded;
 static unsigned char coop_npc_c_buf[8 + COOP_NPC_POS_MAX * COOP_NPC_C_ENTRY];
 
 static void coop_lite_npc_out_flush(int slot)
@@ -6646,7 +6647,9 @@ void coop_lite_handle_npc_pos_compact(const unsigned char* msg)
     for (i = 0; i < count; i++) {
         coop_lite_npc_entry_expand(msg + 8 + i * COOP_NPC_C_ENTRY, &full.entries[i]);
     }
+    coop_npc_expanded = true;
     coop_lite_handle_npc_pos(&full);
+    coop_npc_expanded = false;
 }
 
 static void coop_lite_npc_out_add(const PacketCoopNpcPosEntry* e, unsigned int mask)
@@ -7011,6 +7014,7 @@ static bool coop_lite_npc_pending_try(const PacketCoopNpcPosEntry* e, void* ctx)
     return false;
 }
 
+
 void coop_lite_handle_npc_pos(PacketCoopNpcPos* pkt)
 {
     int i;
@@ -7024,8 +7028,10 @@ void coop_lite_handle_npc_pos(PacketCoopNpcPos* pkt)
     if (!tig_net_is_active() || tig_net_is_host()) {
         return;
     }
+    /* Protocol 65: an expanded compact batch was size-checked against its
+       own 35-byte entries by coop_lite_handle_npc_pos_compact. */
     if (!coop_lite_batch_valid(pkt->count, COOP_NPC_POS_MAX,
-            sizeof(PacketCoopNpcPosEntry), tig_net_last_message_size())) {
+            sizeof(PacketCoopNpcPosEntry), coop_npc_expanded ? 0 : tig_net_last_message_size())) {
         tig_debug_printf("CoopLite: NPC_POS bad count %d\n", pkt->count);
         return;
     }
