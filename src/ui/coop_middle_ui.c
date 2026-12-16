@@ -39,7 +39,10 @@
 #include "tig/video.h"
 #include "tig/window.h"
 #include "game/tb.h"
+#include "game/ui.h"
 #include "ui/broadcast_ui.h"
+#include "ui/charedit_ui.h"
+#include "ui/schematic_ui.h"
 #include "ui/dialog_ui.h"
 #include "ui/tb_ui.h"
 #include "ui/follower_ui.h"
@@ -2100,9 +2103,36 @@ static bool cmu_dlg_show(const CoopDialogView* view, int64_t npc)
     return true;
 }
 
+/* T-48: a dialog result window on the speaking client (after the host ended
+   the dialog). Presentation only: charedit is the passive NPC sheet; the
+   schematic window crafts via PACKET_COOP_CRAFT; identify / repair pay on the
+   host (packet 125, checked against the service the dialog opened). */
+static bool cmu_dlg_result_open(int kind, int64_t pc, int64_t npc)
+{
+    if (intgame_mode_get() != INTGAME_MODE_MAIN) {
+        return false;
+    }
+    switch (kind) {
+    case COOP_DIALOG_RESULT_CHAREDIT:
+        charedit_open(npc, CHAREDIT_MODE_PASSIVE);
+        return true;
+    case COOP_DIALOG_RESULT_SCHEMATIC:
+        schematic_ui_toggle(npc, pc);
+        return true;
+    case COOP_DIALOG_RESULT_IDENTIFY:
+        ui_show_inven_npc_identify(pc, npc);
+        return inven_ui_is_created();
+    case COOP_DIALOG_RESULT_REPAIR:
+        return inven_ui_open(pc, npc, INVEN_UI_MODE_NPC_REPAIR) && inven_ui_is_created();
+    default:
+        return false;
+    }
+}
+
 bool coop_middle_ui_init(GameInitInfo* init_info)
 {
     coop_lite_set_native_dialog_hooks(cmu_dlg_show, cmu_dlg_close, coop_middle_ui_native_dialog_open);
+    coop_lite_set_dialog_result_hook(cmu_dlg_result_open);
     coop_mid_ui_set_iso(init_info != NULL ? init_info->iso_window_handle : TIG_WINDOW_HANDLE_INVALID);
     coop_middle_set_ui_tick(coop_mid_ui_tick);
     coop_middle_set_sleep_consent(coop_mid_sleep_consent_open, coop_middle_ui_sleep_consent_close);

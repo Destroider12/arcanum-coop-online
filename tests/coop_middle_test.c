@@ -3070,6 +3070,28 @@ static void test_pt426u_talk_and_written(void)
         CHECK(!coop_middle_native_dialog_use(false, true, false, oid)); /* kill switch */
         CHECK(!coop_middle_native_dialog_use(false, true, true, NULL));
     }
+    /* T-48 phase 2/3: result windows, paid services, dialog watch */
+    CHECK(coop_middle_party_result_kind(5) == COOP_DIALOG_RESULT_CHAREDIT);
+    CHECK(coop_middle_party_result_kind(7) == COOP_DIALOG_RESULT_SCHEMATIC);
+    CHECK(coop_middle_party_result_kind(8) == COOP_DIALOG_RESULT_IDENTIFY);
+    CHECK(coop_middle_party_result_kind(9) == COOP_DIALOG_RESULT_REPAIR);
+    CHECK(coop_middle_party_result_kind(3) == -1 && coop_middle_party_result_kind(6) == -1
+        && coop_middle_party_result_kind(4) == -1 && coop_middle_party_result_kind(0) == -1);
+    CHECK(coop_middle_service_ok(COOP_DIALOG_RESULT_REPAIR, COOP_DIALOG_RESULT_REPAIR, true, 1000u));
+    CHECK(!coop_middle_service_ok(COOP_DIALOG_RESULT_IDENTIFY, COOP_DIALOG_RESULT_REPAIR, true, 1000u));
+    CHECK(!coop_middle_service_ok(COOP_DIALOG_RESULT_REPAIR, COOP_DIALOG_RESULT_REPAIR, false, 1000u));
+    CHECK(!coop_middle_service_ok(COOP_DIALOG_RESULT_REPAIR, COOP_DIALOG_RESULT_REPAIR, true, 11u * 60u * 1000u));
+    CHECK(!coop_middle_service_ok(COOP_DIALOG_RESULT_CHAREDIT, COOP_DIALOG_RESULT_CHAREDIT, true, 0u));
+    CHECK(coop_middle_repair_price(0, 50, 100) == 0 && coop_middle_repair_price(5, 0, 100) == 0);
+    CHECK(coop_middle_repair_price(25, 50, 100) == 25);
+    CHECK(coop_middle_repair_price(1, 100, 10) == 2); /* minimum 2 */
+    CHECK(coop_middle_repair_price(80, 50, 100) == 50); /* damage capped at max */
+    CHECK(coop_middle_party_dialog_watch(true, true, false, 3) == 0);
+    CHECK(coop_middle_party_dialog_watch(false, true, false, 3) == 1);
+    CHECK(coop_middle_party_dialog_watch(true, false, false, 3) == 2);
+    CHECK(coop_middle_party_dialog_watch(true, true, true, 3) == 3);
+    CHECK(coop_middle_party_dialog_watch(true, true, false, COOP_MIDDLE_DIALOG_WALK_DIST + 1) == 4);
+    CHECK(coop_middle_party_dialog_watch(true, true, false, -1) == 4);
     /* T-47: "show me your wares" in a client's host-run dialog */
     CHECK(coop_middle_party_trade_kind(true, false) == COOP_MIDDLE_PARTY_TRADE_EXCHANGE);
     CHECK(coop_middle_party_trade_kind(true, true) == COOP_MIDDLE_PARTY_TRADE_EXCHANGE);

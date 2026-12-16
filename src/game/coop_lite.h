@@ -1963,7 +1963,17 @@ void coop_lite_handle_story_sync(PacketCoopStorySync* pkt);
 #define COOP_DIALOG_KIND_START 3 /* PT41 client->host: header + npc OID (24) in npc_name */
 #define COOP_DIALOG_KIND_CHOOSE 4 /* PT41 client->host: speaker's answer (line, vote_index; -1 = leave) */
 #define COOP_DIALOG_SPEAKER_AT 7 /* PT41: STATE votes[7] = speaking slot (0 = host) */
-#define COOP_DIALOG_EXCHANGE_BARTER_AT 0 /* T-47: ACT_EXCHANGE votes[0] = 1: merchant barter, not a follower */
+#define COOP_DIALOG_EXCHANGE_BARTER_AT 0 /* T-47: ACT_EXCHANGE votes[0] = what opens on the speaker (COOP_DIALOG_RESULT_*) */
+/* T-48: the window a host-run dialog's result opens on the speaking client */
+#define COOP_DIALOG_RESULT_FOLLOWER 0 /* PT80 follower exchange */
+#define COOP_DIALOG_RESULT_BARTER 1 /* T-47 merchant barter */
+#define COOP_DIALOG_RESULT_CHAREDIT 2 /* passive character sheet of the NPC */
+#define COOP_DIALOG_RESULT_SCHEMATIC 3 /* schematic window */
+#define COOP_DIALOG_RESULT_IDENTIFY 4 /* NPC identify service (paid on the host, packet 125) */
+#define COOP_DIALOG_RESULT_REPAIR 5 /* NPC repair service (paid on the host, packet 125 + magic) */
+#define COOP_DIALOG_RESULT_MAX 5
+/* T-48: packet 125 padding_54 = this: a repair service, not identify */
+#define COOP_SERVICE_REPAIR_MAGIC 0x52504552
 #define COOP_PARTY_TALK_MAX_HOST_DIST 1000 /* PT49: was 18; NPC resolved on the host = loaded */
 #define COOP_PARTY_TALK_MAX_DIST 5
 #define COOP_PARTY_TALK_INTERVAL_MS 1000u
@@ -2053,6 +2063,13 @@ bool coop_lite_client_party_talk(int64_t npc_obj, int64_t pc_obj);
 int64_t coop_lite_party_dialog_pc(void);
 /* PT80 host: the party dialog speaker picked "let's trade" with its own follower. */
 void coop_lite_party_dialog_exchange(int64_t pc_obj, int64_t npc_obj);
+/* T-48 (host, dialog_ui): a client's host-run dialog ended in a window result
+   (DialogState.field_17E8 3/5/7/8/9); the speaker opens it after CLOSE. */
+void coop_lite_party_dialog_result(int64_t pc_obj, int64_t npc_obj, int result);
+/* T-48 (client): opens CHAREDIT / SCHEMATIC / IDENTIFY / REPAIR windows (ui/coop_middle_ui.c). */
+void coop_lite_set_dialog_result_hook(bool (*open)(int kind, int64_t pc_obj, int64_t npc_obj));
+/* T-48 (client, skill.c): the repair service goes to the host. True = sent, do nothing locally. */
+bool coop_lite_client_repair_service(int64_t item_obj, int64_t npc_obj, int64_t pc_obj, int cost);
 /* T-47: the local player answers the open dialog panel (not just votes). */
 bool coop_lite_dialog_view_is_speaker(void);
 /* PT81 host: an NPC-started dialog with a client's PC runs as its party

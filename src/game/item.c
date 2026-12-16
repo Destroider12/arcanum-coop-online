@@ -4204,6 +4204,7 @@ void item_perform_identify_service(int64_t item_obj, int64_t npc_obj, int64_t pc
     if (tig_net_is_active() && !tig_net_is_host()) {
         PacketPerformIdentifyService pkt;
 
+        memset(&pkt, 0, sizeof(pkt)); /* T-48: padding_54 tells identify from repair */
         pkt.type = 125;
         sub_4F0640(item_obj, &(pkt.item_oid));
         sub_4F0640(npc_obj, &(pkt.npc_oid));

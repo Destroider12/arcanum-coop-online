@@ -77,6 +77,10 @@ static int test_codec(void)
     g_pkt.votes[COOP_DIALOG_SPEAKER_AT] = 2;
     g_pkt.votes[COOP_DIALOG_EXCHANGE_BARTER_AT] = 1; /* T-47: merchant barter flag */
     CHECK(coop_dialog_packet_valid(&g_pkt, COOP_DIALOG_HDR_SIZE, true), "exchange with the barter flag valid");
+    g_pkt.votes[COOP_DIALOG_EXCHANGE_BARTER_AT] = COOP_DIALOG_RESULT_REPAIR; /* T-48 */
+    CHECK(coop_dialog_packet_valid(&g_pkt, COOP_DIALOG_HDR_SIZE, true), "exchange with the repair result valid");
+    g_pkt.votes[COOP_DIALOG_EXCHANGE_BARTER_AT] = COOP_DIALOG_RESULT_MAX + 1;
+    CHECK(!coop_dialog_packet_valid(&g_pkt, COOP_DIALOG_HDR_SIZE, true), "exchange with an unknown result refused");
     g_pkt.votes[COOP_DIALOG_EXCHANGE_BARTER_AT] = 0;
     g_pkt.votes[COOP_DIALOG_SPEAKER_AT] = 0;
     g_pkt.action = COOP_DIALOG_ACT_CLOSE;

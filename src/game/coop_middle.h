@@ -561,6 +561,18 @@ int coop_middle_party_trade_kind(bool follower, bool merchant_ok);
 const char* coop_middle_dialog_hint(bool speaker);
 /* T-48: ARCANUM_COOP_NATIVE_DIALOG (NULL/empty = on; 0/off/no/false = off). */
 bool coop_middle_native_dialog_switch(const char* env_value);
+/* T-48: engine dialog result (field_17E8) -> COOP_DIALOG_RESULT_* window
+   opened on the speaker (5 charedit, 7 schematic, 8 identify, 9 repair), -1 none. */
+int coop_middle_party_result_kind(int engine_result);
+/* T-48: why the host ends a client's dialog: 0 keep, 1 speaker gone/down,
+   2 NPC gone/down, 3 combat, 4 walked away (> COOP_MIDDLE_DIALOG_WALK_DIST tiles). */
+#define COOP_MIDDLE_DIALOG_WALK_DIST 10
+int coop_middle_party_dialog_watch(bool speaker_ok, bool npc_ok, bool combat, int dist);
+/* T-48: a paid service (identify / repair) is allowed when the slot's dialog
+   opened that service window with that NPC less than 10 minutes ago. */
+bool coop_middle_service_ok(int granted_kind, int want_kind, bool same_npc, unsigned int elapsed_ms);
+/* T-48: repair price as inven_ui sub_578760; 0 = nothing to repair. */
+int coop_middle_repair_price(int hp_dam, int hp_max, int item_cost);
 /* T-48: show a host-run dialog in the game's own dialog window on this client?
    Coop Middle only, the speaker only (watchers keep the vote panel), switch on,
    the state names the NPC (protocol 68 OID not all zero). */

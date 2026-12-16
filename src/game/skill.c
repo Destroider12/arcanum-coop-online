@@ -2625,6 +2625,10 @@ void skill_perform_repair_service(int64_t item_obj, int64_t npc_obj, int64_t pc_
 {
     SkillInvocation skill_invocation;
 
+    if (coop_lite_client_repair_service(item_obj, npc_obj, pc_obj, cost)) {
+        return; /* T-48: Coop Middle client - the host repairs and charges */
+    }
+
     // Set up and run repair skill invocation with force success flag set.
     skill_invocation_init(&skill_invocation);
     skill_invocation.flags |= SKILL_INVOCATION_FORCED;

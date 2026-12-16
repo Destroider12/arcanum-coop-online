@@ -1985,6 +1985,56 @@ int coop_middle_party_trade_kind(bool follower, bool merchant_ok)
     return merchant_ok ? COOP_MIDDLE_PARTY_TRADE_BARTER : COOP_MIDDLE_PARTY_TRADE_NONE;
 }
 
+int coop_middle_party_dialog_watch(bool speaker_ok, bool npc_ok, bool combat, int dist)
+{
+    if (!speaker_ok) {
+        return 1;
+    }
+    if (!npc_ok) {
+        return 2;
+    }
+    if (combat) {
+        return 3;
+    }
+    return dist < 0 || dist > COOP_MIDDLE_DIALOG_WALK_DIST ? 4 : 0;
+}
+
+int coop_middle_party_result_kind(int r)
+{
+    switch (r) {
+    case 5:
+        return 2; /* COOP_DIALOG_RESULT_CHAREDIT */
+    case 7:
+        return 3; /* COOP_DIALOG_RESULT_SCHEMATIC */
+    case 8:
+        return 4; /* COOP_DIALOG_RESULT_IDENTIFY */
+    case 9:
+        return 5; /* COOP_DIALOG_RESULT_REPAIR */
+    default:
+        return -1;
+    }
+}
+
+bool coop_middle_service_ok(int granted_kind, int want_kind, bool same_npc, unsigned int elapsed_ms)
+{
+    return same_npc && granted_kind == want_kind && (want_kind == 4 || want_kind == 5)
+        && elapsed_ms <= 10u * 60u * 1000u;
+}
+
+int coop_middle_repair_price(int hp_dam, int hp_max, int item_cost)
+{
+    int price;
+
+    if (hp_dam <= 0 || hp_max <= 0) {
+        return 0;
+    }
+    if (hp_dam > hp_max) {
+        hp_dam = hp_max;
+    }
+    price = (int)((long long)hp_dam * (item_cost / 2) / hp_max);
+    return price < 2 ? 2 : price;
+}
+
 bool coop_middle_native_dialog_switch(const char* v)
 {
     if (v == NULL || v[0] == '\0') {
