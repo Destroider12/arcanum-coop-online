@@ -3357,6 +3357,7 @@ void coop_dialog_fill_state(PacketCoopDialogState* pkt, unsigned int seq, unsign
     pkt->num_options = (unsigned char)num_options;
     pkt->seq = seq;
     pkt->line = line;
+    pkt->speech_id = -1; /* protocol 68 */
     coop_dialog_copy(pkt->npc_name, sizeof(pkt->npc_name), npc_name);
     coop_dialog_copy(pkt->reply, sizeof(pkt->reply), reply);
     for (i = 0; i < num_options; i++) {
@@ -3365,6 +3366,17 @@ void coop_dialog_fill_state(PacketCoopDialogState* pkt, unsigned int seq, unsign
             pkt->votes[i] = votes[i] > COOP_DIALOG_MAX_VOTES ? COOP_DIALOG_MAX_VOTES : votes[i];
         }
     }
+}
+
+void coop_dialog_set_native(PacketCoopDialogState* pkt, const unsigned char* oid24, int speech_id)
+{
+    if (oid24 != NULL) {
+        memcpy(pkt->npc_oid, oid24, sizeof(pkt->npc_oid));
+    } else {
+        memset(pkt->npc_oid, 0, sizeof(pkt->npc_oid));
+    }
+    pkt->speech_id = speech_id < -1 ? -1 : speech_id;
+    pkt->flags = 0;
 }
 
 void coop_dialog_fill_close(PacketCoopDialogState* pkt, unsigned int seq, unsigned int line)
@@ -3504,7 +3516,8 @@ bool coop_dialog_packet_valid(const PacketCoopDialogState* pkt, int size, bool f
             return false;
         }
     }
-    return true;
+    /* protocol 68: voice id -1 or a real id, reserved flags zero */
+    return pkt->speech_id >= -1 && pkt->flags == 0;
 }
 
 void coop_dialog_sanitize(char* s)
@@ -3522,6 +3535,7 @@ void coop_dialog_view_from_packet(CoopDialogView* view, const PacketCoopDialogSt
 
     memset(view, 0, sizeof(*view));
     view->my_vote = -1;
+    view->speech_id = -1;
     view->seq = pkt->seq;
     view->line = pkt->line;
     if (pkt->action != COOP_DIALOG_ACT_OPEN) {
@@ -3529,6 +3543,8 @@ void coop_dialog_view_from_packet(CoopDialogView* view, const PacketCoopDialogSt
     }
     view->open = true;
     view->num_options = pkt->num_options;
+    memcpy(view->npc_oid, pkt->npc_oid, sizeof(view->npc_oid));
+    view->speech_id = pkt->speech_id;
     memcpy(view->votes, pkt->votes, sizeof(view->votes));
     memcpy(view->npc_name, pkt->npc_name, sizeof(view->npc_name));
     memcpy(view->reply, pkt->reply, sizeof(view->reply));
@@ -11698,7 +11714,7 @@ static void coop_dlg_republish(int s)
 }
 
 void coop_lite_host_dialog_state_for(int64_t pc_obj, int64_t npc_obj, const char* npc_name, const char* reply,
-    int num_options, const char* const* options)
+    int num_options, const char* const* options, int speech_id)
 {
     CoopDialogSession* S;
     int s;
@@ -11717,6 +11733,18 @@ void coop_lite_host_dialog_state_for(int64_t pc_obj, int64_t npc_obj, const char
     coop_dialog_votes_new_line(&S->votes, S->line, num_options);
     coop_dialog_fill_state(&S->tx, 0, S->line, npc_name, reply, num_options, options, NULL);
     S->tx.votes[COOP_DIALOG_SPEAKER_AT] = (unsigned char)s;
+#ifndef COOP_LITE_TEST_STUBS
+    if (npc_obj != OBJ_HANDLE_NULL) {
+        uint8_t oid[24];
+
+        coop_lite_put_oid(oid, npc_obj); /* T-48: the client's native window anchors on it */
+        coop_dialog_set_native(&S->tx, oid, speech_id);
+    } else {
+        coop_dialog_set_native(&S->tx, NULL, speech_id);
+    }
+#else
+    coop_dialog_set_native(&S->tx, NULL, speech_id);
+#endif
     if (s > 0) {
         coop_dlg_recent = s;
         coop_dlg_watch[s] = -1; /* it speaks now */
@@ -11730,7 +11758,7 @@ void coop_lite_host_dialog_state_for(int64_t pc_obj, int64_t npc_obj, const char
 void coop_lite_host_dialog_state(const char* npc_name, const char* reply, int num_options, const char* const* options)
 {
     coop_lite_host_dialog_state_for(player_get_local_pc_obj(), OBJ_HANDLE_NULL, npc_name, reply, num_options,
-        options);
+        options, -1);
 }
 
 static void coop_dlg_send(PacketCoopDialogState* pkt, int slot)

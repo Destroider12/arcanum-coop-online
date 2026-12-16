@@ -574,9 +574,42 @@ static int test_pt75(void)
     return 0;
 }
 
+/* T-48 (protocol 68): the OPEN state carries the NPC OID and voice id. */
+static int test_t48(void)
+{
+    unsigned char oid[24];
+    int i;
+
+    for (i = 0; i < 24; i++) {
+        oid[i] = (unsigned char)(i + 1);
+    }
+    CHECK(sizeof(PacketCoopDialogState) == 0xBE0, "protocol 68 OPEN size");
+    fill_open(&g_pkt, 5, 2);
+    CHECK(g_pkt.speech_id == -1 && g_pkt.flags == 0 && g_pkt.npc_oid[0] == 0, "fill_state: no voice, no OID");
+    CHECK(coop_dialog_packet_valid(&g_pkt, (int)sizeof(g_pkt), true), "open without OID valid");
+    coop_dialog_view_from_packet(&g_view, &g_pkt);
+    CHECK(g_view.speech_id == -1 && g_view.npc_oid[23] == 0, "view: no voice, no OID");
+    coop_dialog_set_native(&g_pkt, oid, 1234);
+    CHECK(coop_dialog_packet_valid(&g_pkt, (int)sizeof(g_pkt), true), "open with OID + voice valid");
+    coop_dialog_view_from_packet(&g_view, &g_pkt);
+    CHECK(g_view.speech_id == 1234 && memcmp(g_view.npc_oid, oid, 24) == 0, "view copies OID + voice");
+    CHECK(!coop_dialog_packet_valid(&g_pkt, (int)sizeof(g_pkt) - 32, true), "a protocol 67 OPEN size is refused");
+    coop_dialog_set_native(&g_pkt, NULL, -7);
+    CHECK(g_pkt.speech_id == -1 && g_pkt.npc_oid[5] == 0, "set_native clamps the voice, clears the OID");
+    g_pkt.speech_id = -2;
+    CHECK(!coop_dialog_packet_valid(&g_pkt, (int)sizeof(g_pkt), true), "voice id below -1 refused");
+    g_pkt.speech_id = 3;
+    g_pkt.flags = 1;
+    CHECK(!coop_dialog_packet_valid(&g_pkt, (int)sizeof(g_pkt), true), "reserved flags refused");
+    g_pkt.flags = 0;
+    coop_dialog_view_from_packet(&g_view, &(PacketCoopDialogState){ .type = PACKET_COOP_DIALOG_STATE, .action = COOP_DIALOG_ACT_CLOSE, .seq = 9 });
+    CHECK(!g_view.open && g_view.speech_id == -1, "close view: no voice");
+    return 0;
+}
+
 int main(void)
 {
-    if (test_codec() || test_validation() || test_votes() || test_policy() || test_pt53() || test_pt53e() || test_pt54() || test_pt75()) {
+    if (test_codec() || test_validation() || test_votes() || test_policy() || test_pt53() || test_pt53e() || test_pt54() || test_pt75() || test_t48()) {
         return 1;
     }
     printf("PASS: coop dialog viewer (codec, validation, votes, policy, PT53)\n");

@@ -806,7 +806,7 @@ static void dialog_ui_coop_publish(DialogUiEntry* entry)
         options[index] = entry->state.options[index];
     }
     coop_lite_host_dialog_state_for(entry->state.pc_obj, entry->state.npc_obj, npc_name, entry->state.reply,
-        entry->state.num_options, options);
+        entry->state.num_options, options, entry->state.speech_id);
 }
 
 /* Host: a client's vote changed the counts; redraw the option list. */

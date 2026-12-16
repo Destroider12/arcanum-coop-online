@@ -1985,12 +1985,16 @@ typedef struct PacketCoopDialogState {
     /* 0018 */ char npc_name[COOP_DIALOG_NAME_MAX];
     /* 0058 */ char reply[COOP_DIALOG_TEXT_MAX];
     /* 0440 */ char options[COOP_DIALOG_MAX_OPTIONS][COOP_DIALOG_OPT_MAX];
+    /* 0BC0 */ unsigned char npc_oid[24]; /* protocol 68: the NPC (T-48 native client window) */
+    /* 0BD8 */ int speech_id; /* protocol 68: the line's voice id (-1 none) */
+    /* 0BDC */ unsigned int flags; /* protocol 68: reserved, 0 */
 } PacketCoopDialogState;
 
 COOP_STATIC_ASSERT(offsetof(PacketCoopDialogState, npc_name) == 0x18, "PacketCoopDialogState header");
 COOP_STATIC_ASSERT(offsetof(PacketCoopDialogState, reply) == 0x58, "PacketCoopDialogState reply");
 COOP_STATIC_ASSERT(offsetof(PacketCoopDialogState, options) == 0x440, "PacketCoopDialogState options");
-COOP_STATIC_ASSERT(sizeof(PacketCoopDialogState) == 0x440 + 5 * 384, "PacketCoopDialogState size");
+COOP_STATIC_ASSERT(offsetof(PacketCoopDialogState, npc_oid) == 0x440 + 5 * 384, "PacketCoopDialogState npc_oid");
+COOP_STATIC_ASSERT(sizeof(PacketCoopDialogState) == 0x440 + 5 * 384 + 32, "PacketCoopDialogState size");
 COOP_STATIC_ASSERT(sizeof(PacketCoopDialogState) <= 4096, "dialog state fits 4 KB");
 
 #define COOP_DIALOG_HDR_SIZE ((int)offsetof(PacketCoopDialogState, npc_name))
@@ -2016,12 +2020,16 @@ typedef struct CoopDialogView {
     char npc_name[COOP_DIALOG_NAME_MAX];
     char reply[COOP_DIALOG_TEXT_MAX];
     char options[COOP_DIALOG_MAX_OPTIONS][COOP_DIALOG_OPT_MAX];
+    unsigned char npc_oid[24]; /* protocol 68: all zero = unknown */
+    int speech_id; /* -1 none */
 } CoopDialogView;
 
 /* Truncating copies; options may be NULL entries. */
 void coop_dialog_fill_state(PacketCoopDialogState* pkt, unsigned int seq, unsigned int line, const char* npc_name,
     const char* reply, int num_options, const char* const* options, const unsigned char* votes);
 void coop_dialog_fill_close(PacketCoopDialogState* pkt, unsigned int seq, unsigned int line);
+/* T-48 (protocol 68): the NPC OID (NULL = unknown) and voice id of an OPEN state. */
+void coop_dialog_set_native(PacketCoopDialogState* pkt, const unsigned char* oid24, int speech_id);
 void coop_dialog_fill_vote(PacketCoopDialogState* pkt, unsigned int line, int option);
 /* PT41 party dialog: START carries the NPC OID (24 bytes), CHOOSE the answer. */
 void coop_dialog_fill_start(PacketCoopDialogState* pkt, const unsigned char* oid24);
@@ -2083,7 +2091,7 @@ int coop_lite_host_dialog_vote_count(int option); /* votes shown next to an opti
 /* Coop Middle M4 parallel dialogs (host). The session of pc_obj (local PC
    = 0, a client PC with a running party dialog = its slot) publishes. */
 void coop_lite_host_dialog_state_for(int64_t pc_obj, int64_t npc_obj, const char* npc_name, const char* reply,
-    int num_options, const char* const* options);
+    int num_options, const char* const* options, int speech_id);
 /* Slot whose headless party dialog uses pc_obj, -1 none. */
 int coop_lite_dialog_party_slot(int64_t pc_obj);
 /* dialog_ui entry index for obj: a client PC's slot on the host, else 0. */
