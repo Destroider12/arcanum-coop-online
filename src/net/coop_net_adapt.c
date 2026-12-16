@@ -142,7 +142,7 @@ uint32_t coop_net_playout_target(const CoopNetPlayout* p)
         return COOP_NET_PLAYOUT_START_MS;
     }
     memcpy(v, p->hist, sizeof(v[0]) * n);
-    /* k-th smallest, k = ceil(0.90 n) - 1 (insertion sort, n <= 64). */
+    /* k-th smallest, k = ceil(0.75 n) - 1 (insertion sort, n <= 64). */
     for (i = 1; i < n; i++) {
         uint16_t x = v[i];
 
@@ -151,7 +151,7 @@ uint32_t coop_net_playout_target(const CoopNetPlayout* p)
         }
         v[j] = x;
     }
-    k = (n * 90u + 99u) / 100u - 1u;
+    k = (n * 75u + 99u) / 100u - 1u;
     q = (int64_t)v[k];
     cap = ((int64_t)p->m8 + 4 * (int64_t)p->v8) / 8;
     if (q > cap) {

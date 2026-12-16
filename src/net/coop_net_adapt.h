@@ -10,11 +10,11 @@
  *        d = a - s                      (clock offset + path delay + jitter)
  *        b = min d over ~8 s            (lower envelope: offset + base delay)
  *        e = d - b >= 0                 (queuing + jitter of this sample)
- *    Target delay D* = clamp(q90(e) + frame, lo, hi), q90 = the 90th
+ *    Target delay D* = clamp(q75(e) + frame, lo, hi), q75 = the 75th
  *    percentile of e over the last 64 poses (~2 s): a quantile, not
  *    m + 4v, because path jitter is not Gaussian (reorder spikes and
  *    duplicates inflate a deviation estimate; measured: m + 4v gave
- *    D = 180-240 ms on an 80 ms uniform-jitter link, q90 keeps D near 90 ms on the bad link and
+ *    D = 180-240 ms on an 80 ms uniform-jitter link, q75 keeps D near 90 ms on the bad link and
  *    ~165 ms on the heavy one; the few late poses are still used, which only skip one step). The delay used, D,
  *    slews to D* by at most 1/8 of the elapsed time (a 12 % time warp, not
  *    a jump). A sample is shown at local time s + b + D, i.e. on the
