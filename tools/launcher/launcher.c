@@ -1360,7 +1360,7 @@ static void create_bug_report(void)
         return;
     }
     snprintf(info, sizeof(info),
-        "Arcanum Coop bug report\r\nbuild: %s\r\nprotocol: %d\r\nrole: %s\r\nexit code: 0x%08lX (%lu)\r\n"
+        "Arcanum Coop bug report\r\nversion: 1.1\r\nbuild: %s\r\nprotocol: %d\r\nrole: %s\r\nexit code: 0x%08lX (%lu)\r\n"
         "time: %04d-%02d-%02d %02d:%02d:%02d (local)\r\ngame folder: %s\r\n"
         "Note: the launcher ini is included as is (player name, host address / SteamID).\r\n",
         COOP_BUILD_SHA, COOP_PROTOCOL, g_game_host ? "host" : "client", g_game_exit, g_game_exit, t.wYear, t.wMonth,
@@ -2964,7 +2964,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
     RegisterClassA(&wc);
     AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
-    CreateWindowExA(0, wc.lpszClassName, "Arcanum Coop Launcher", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+    CreateWindowExA(0, wc.lpszClassName, "Arcanum CO-OP Launcher 1.1", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     ShowWindow(g_wnd, show);
     while (GetMessageA(&m, NULL, 0, 0) > 0) {

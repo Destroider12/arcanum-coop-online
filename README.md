@@ -7,6 +7,8 @@
 
 ## What this is
 
+**Current release: Arcanum CO-OP 1.1** (tag `coop-v1.1`).
+
 - **arcanum-ce** ([alexbatalov/arcanum-ce](https://github.com/alexbatalov/arcanum-ce)) is an open-source reimplementation of the *Arcanum* engine by Alexander Batalov and contributors. This repository is a fork of it.
 - **Arcanum CO-OP & Arcanum Online** is a co-op mod built on top of it (default branch `coop-middle`). It lets **up to 8 players** play the regular single-player campaign together. One player hosts, and the host's game is the authority.
 
