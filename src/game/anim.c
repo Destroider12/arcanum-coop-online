@@ -12400,6 +12400,13 @@ void sub_431960(AnimRunInfo* run_info, int64_t obj)
                 loops = 0;
             }
 
+            /* T-52: a looping eye candy restarts this goal every cycle and
+               replays its sound; co-op lets it sound only a couple of times. */
+            if (!coop_lite_eye_candy_sfx_allow(goal_data->params[AGDATA_FLAGS_DATA].data,
+                    &(goal_data->params[AGDATA_SCRATCH_VAL6].data))) {
+                return;
+            }
+
             sound_handle = gsound_play_sfx_on_obj(goal_data->params[AGDATA_ANIM_ID_PREVIOUS].data, loops, obj);
             if (sound_handle != TIG_SOUND_HANDLE_INVALID) {
                 if (loops != 0) {

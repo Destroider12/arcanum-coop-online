@@ -2119,6 +2119,46 @@ void coop_lite_host_combat_text(int64_t obj, int tf_type, int text_num)
 }
 
 
+/* T-52: buffs (Strength of Earth, Agility of Fire, Vitality of Air...) use a
+ * looping eye candy (goal flag 0x80). Each time its animation cycles, the goal
+ * re-enters its begin state and plays the eye candy sound again (loops=1), so
+ * the same sound repeats about every second for as long as the buff lasts.
+ * This is the vanilla engine behaviour, not a co-op re-trigger. In co-op only,
+ * let the sound play for the first COOP_LITE_BUFF_SFX_PLAYS cycles of one eye
+ * candy goal and stay silent afterwards; the visual keeps looping.
+ * *plays is AGDATA_SCRATCH_VAL6 of the goal (0 when the goal is created).
+ * ARCANUM_COOP_BUFF_SFX_LIMIT=0 restores the vanilla repeating sound. */
+#define COOP_LITE_BUFF_SFX_PLAYS 2
+
+bool coop_lite_eye_candy_sfx_allow(int goal_flags, int* plays)
+{
+#ifndef COOP_LITE_TEST_STUBS
+    static int limit = -1;
+
+    if (plays == NULL || (goal_flags & 0x80) == 0 || !tig_net_is_active()
+        || !tig_net_is_coop_enabled()) {
+        return true;
+    }
+    if (limit < 0) {
+        const char* env = getenv("ARCANUM_COOP_BUFF_SFX_LIMIT");
+
+        limit = env != NULL && atoi(env) == 0 ? 0 : 1;
+    }
+    if (!limit) {
+        return true;
+    }
+    if (*plays >= COOP_LITE_BUFF_SFX_PLAYS) {
+        return false;
+    }
+    (*plays)++;
+    return true;
+#else
+    (void)goal_flags;
+    (void)plays;
+    return true;
+#endif
+}
+
 void coop_lite_host_npc_sound(int sound_id, int64_t npc)
 {
 #ifndef COOP_LITE_TEST_STUBS

@@ -1046,6 +1046,7 @@ bool coop_lite_host_chase_to_owner(int64_t attacker, int64_t target);
 /* Host: an NPC sound (aggro growl, attack cry) the host played locally;
    clients whose PC is near the NPC play it too (Packet106). */
 void coop_lite_host_npc_sound(int sound_id, int64_t npc);
+bool coop_lite_eye_candy_sfx_allow(int goal_flags, int* plays); /* T-52 */
 
 typedef struct PacketCoopWorldReq {
     /* 0000 */ int type;
