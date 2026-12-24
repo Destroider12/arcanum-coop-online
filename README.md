@@ -3,7 +3,7 @@
 [Русская версия](README.ru.md) · [Design & dev log](docs/coop-lite.md) · [Coop Middle](docs/coop-middle.md) · [License](LICENSE.md)
 
 > [!IMPORTANT]
-> Unofficial fan project, pre-release. It is not affiliated with or endorsed by Troika Games, Activision, or any other rights holder of *Arcanum: Of Steamworks and Magick Obscura*. **No game data is included.** You need your own legal copy of the game.
+> Unofficial fan project. It is not affiliated with or endorsed by Troika Games, Activision, or any other rights holder of *Arcanum: Of Steamworks and Magick Obscura*. **No game data is included.** You need your own legal copy of the game.
 
 ## What this is
 
@@ -39,7 +39,7 @@ Main code: `src/game/coop_lite.c/.h` (co-op game logic), `src/net/` (`tig_net.c`
 - **Host-authoritative.** The host runs the only real simulation: game time, AI, combat, scripts, loot, and saves.
 - **Clients send intents** (move, attack, cast, use item, inventory changes, dialog choices, travel requests, and so on). The host checks them (bounds, ownership, range, rate limits), applies them, and **broadcasts** the result.
 - Clients don't advance game time on their own. They apply what the host sends.
-- **Protocol version: `TIG_NET_PROTOCOL 63`** on this branch (`coop-middle`, Coop Middle M10; was 62 after M9, 61 after M8, 60 after auto-levelling / M7, M7 was 59, M1 was 53, M2 54, M3 55, M4 56, M5 57, M6 58); Coop Lite 1.0 (tag `coop-lite-v1.0`, branch `coop-lite`) stays on **52**, so Lite and Middle builds refuse each other (`src/net/tig_net.h`). Host and client must run the same build. A client with a different protocol is refused at handshake (HELLO/WELCOME).
+- **Protocol version: `TIG_NET_PROTOCOL 68`** on this branch (`coop-middle`, Arcanum CO-OP 1.1; 1.0 and earlier Middle builds used lower numbers, M10 was 63, was 62 after M9, 61 after M8, 60 after auto-levelling / M7, M7 was 59, M1 was 53, M2 54, M3 55, M4 56, M5 57, M6 58); Coop Lite 1.0 (tag `coop-lite-v1.0`, branch `coop-lite`) stays on **52**, so Lite and Middle builds refuse each other (`src/net/tig_net.h`). Host and client must run the same build. A client with a different protocol is refused at handshake (HELLO/WELCOME).
 - **Trust model:** this is built for a group of friends, not public servers. The checks stop desyncs, stale packets and mismatched builds from damaging the host's world. They don't stop a deliberately patched client. **Don't expose a host to strangers.**
 
 ### What gets synced
@@ -129,7 +129,7 @@ Command line: `arcanum-ce.exe -coop -host <port>` or `-coop -join <ip:port | Ste
 
 Developer switches `ARCANUM_DEV_*` only work with `ARCANUM_DEV=1`. `ARCANUM_LOG_FILE` sets the log file.
 
-## Coop Middle (branch `coop-middle`, protocol 63)
+## Coop Middle (branch `coop-middle`, protocol 68)
 
 Coop Middle is the next development line on top of the Coop Lite 1.0 release (`74a7076f`, tag `coop-lite-v1.0`). Coop Lite is maintained separately on branch `coop-lite` (protocol 52). All Middle code lives in its own files (`src/game/coop_rules.*`, `src/game/coop_middle.*`, `src/ui/coop_middle_ui.*`). Lite files only get small hook calls, so Lite fixes merge cleanly.
 
@@ -228,7 +228,7 @@ See the upstream build notes below. Use the CMake presets, or a mingw-w64 cross-
 
 ## Known limitations
 
-- **Pre-release, limited testing.** The full campaign has **not** been played through in co-op yet. There have been only a few short playtests (on one PC and over the internet between two PCs), and many recent fixes are **not tested in play** yet. Expect bugs and desyncs.
+- **Limited testing.** The full campaign has **not** been played through in co-op yet. There have been only a few short playtests (on one PC and over the internet between two PCs), and many recent fixes are **not tested in play** yet. Expect bugs and desyncs.
 - Windows x64 only for co-op. Other platforms are untested.
 - The **Steam transport** has not been tested at all yet.
 - **Cyrillic (non-Latin) text input is not supported** (chat, names).
