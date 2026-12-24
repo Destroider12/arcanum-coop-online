@@ -1931,6 +1931,9 @@ bool wmap_ui_message_filter(TigMessage* msg)
 
             switch (wmap_ui_mode) {
             case WMAP_UI_MODE_WORLD:
+                if (coop_middle_owt_client_route_locked()) {
+                    return true; /* T-53: the host walks our route (vanilla MOVING) */
+                }
                 switch (wmap_ui_state) {
                 case WMAP_UI_STATE_NORMAL: {
                     if (wmap_ui_routes[WMAP_ROUTE_TYPE_WORLD].field_3C8) {
@@ -2119,6 +2122,13 @@ bool wmap_ui_message_filter(TigMessage* msg)
                 : WMAP_ROUTE_TYPE_WORLD;
             if (dword_5C9AD8 == -1 || dword_5C9AD8 >= wmap_ui_routes[route_type].length) {
                 dword_5C9AD8 = wmap_ui_routes[route_type].length - 1;
+            }
+
+            if (route_type == WMAP_ROUTE_TYPE_WORLD && coop_middle_owt_client_route_locked()) {
+                /* T-53: right click while the host walks our route only stops
+                   the trip; the waypoints still to go stay on the route. */
+                coop_middle_owt_client_stop();
+                return true;
             }
 
             if (dword_5C9AD8 >= 0) {
@@ -5350,6 +5360,45 @@ int wmap_ui_coop_route_locs(int64_t* out, int max)
         out[n++] = wmap_ui_routes[WMAP_ROUTE_TYPE_WORLD].waypoints[idx].loc;
     }
     return n;
+}
+
+/* T-53: where the client's own route starts (its world map marker). */
+bool wmap_ui_coop_route_origin(int64_t* loc)
+{
+    if (loc == NULL || !wmap_ui_created || wmap_ui_spectating) {
+        return false;
+    }
+    sub_561800(&(wmap_ui_mode_info[WMAP_UI_MODE_WORLD].field_3C), loc);
+    return *loc != 0;
+}
+
+/* T-53: the host walked past the first waypoints of our world route (what
+   vanilla's wmap_ui_bkg_process_callback does with sub_564840(0)). */
+int wmap_ui_coop_route_drop_first(int count)
+{
+    WmapRoute* route = &(wmap_ui_routes[WMAP_ROUTE_TYPE_WORLD]);
+    int idx;
+
+    if (count > route->length) {
+        count = route->length;
+    }
+    if (count > 0) {
+        for (idx = 0; idx + count < route->length; idx++) {
+            route->waypoints[idx] = route->waypoints[idx + count];
+        }
+        route->length -= count;
+        dword_5C9AD8 = -1;
+        if (route->length == 0) {
+            dword_65E968 = 0;
+        }
+        wmap_ui_coop_refresh();
+    }
+    return route->length;
+}
+
+void wmap_ui_coop_route_clear(void)
+{
+    wmap_ui_coop_route_drop_first(wmap_ui_routes[WMAP_ROUTE_TYPE_WORLD].length);
 }
 
 /* Coop Middle M5: redraw the world map (ally markers moved). */

@@ -1167,6 +1167,62 @@ int coop_middle_owt_route_finish(CoopOwtRoute* r, int before, int64_t dest, int6
     return n;
 }
 
+int coop_middle_owt_route_before(int n, bool last_is_dest, bool fix_on)
+{
+    int before;
+
+    if (n <= 0) {
+        return 0;
+    }
+    if (!fix_on) {
+        return (n > 1 && last_is_dest) ? n - 1 : 0; /* before T-53 */
+    }
+    /* T-53: a destination next to a town is snapped to the town's location
+       (vanilla does that only on arrival); every plotted waypoint still goes
+       first, or the host walked straight to the town. */
+    before = last_is_dest ? n - 1 : n;
+    if (before > COOP_OWT_ROUTE_MAX - 1) {
+        before = COOP_OWT_ROUTE_MAX - 1; /* WAYPOINT count < 30 */
+    }
+    return before;
+}
+
+int coop_middle_owt_track_advance(const int64_t* secs, int n, int pos, int64_t sec, int window)
+{
+    int i;
+    int end;
+
+    if (secs == NULL || n <= 0 || window <= 0) {
+        return pos;
+    }
+    if (pos < -1) {
+        pos = -1;
+    }
+    end = pos + 1 + window;
+    if (end > n) {
+        end = n;
+    }
+    for (i = pos + 1; i < end; i++) {
+        if (secs[i] == sec) {
+            return i;
+        }
+    }
+    return pos;
+}
+
+int coop_middle_owt_track_legs_done(const int* leg_end, int legs, int pos)
+{
+    int k = 0;
+
+    if (leg_end == NULL) {
+        return 0;
+    }
+    while (k < legs && leg_end[k] <= pos + 1) {
+        k++;
+    }
+    return k;
+}
+
 void coop_middle_sleep_reset(CoopSleepState* st)
 {
     if (st != NULL) {
@@ -4883,6 +4939,16 @@ bool coop_middle_owt_local_active(void)
 }
 static unsigned int coop_owt_client_sent_ms;
 static int64_t coop_owt_client_dest;
+/* T-53: our route's sector list as the host walks it (vanilla legs through
+   the sent waypoints, then the destination). */
+static int64_t coop_owt_trk_secs[COOP_OWT_PATH_MAX];
+static int8_t coop_owt_trk_rot[COOP_OWT_PATH_MAX];
+static int coop_owt_trk_end[COOP_OWT_ROUTE_MAX + 1];
+static int coop_owt_trk_n;
+static int coop_owt_trk_legs;
+static int coop_owt_trk_pos;
+static int coop_owt_trk_dropped; /* waypoints taken off the local route */
+static bool coop_owt_client_stop_sent;
 static CoopOwtHidden coop_owt_remote_hid[8]; /* client: other players hidden while they travel */
 
 static bool coop_owt_rule(void)
@@ -5930,13 +5996,108 @@ bool coop_middle_overworld_local_step(int64_t loc)
     return true;
 }
 
+bool coop_middle_owt_route_fix_on(void)
+{
+    return coop_middle_native_dialog_switch(getenv("ARCANUM_COOP_WMAP_ROUTE"));
+}
+
+bool coop_middle_owt_client_route_locked(void)
+{
+    return coop_owt_client_active && tig_net_is_active() && !tig_net_is_host() && coop_middle_overworld_free()
+        && coop_middle_owt_route_fix_on();
+}
+
+bool coop_middle_owt_client_stop(void)
+{
+    if (!coop_middle_owt_client_route_locked()) {
+        return false;
+    }
+    if (!coop_owt_client_stop_sent) {
+        coop_owt_client_stop_sent = true;
+        coop_owt_send(COOP_OWT_CANCEL, sub_529520(), 0, 0, 0, 0, 0);
+        tig_debug_printf("CoopMiddle: world map trip: stop asked (Travel / right click)\n");
+    }
+    return true;
+}
+
+/* T-53: the host's legs (coop_owt_plan) from our marker, kept as sectors. */
+static void coop_owt_client_track_build(int64_t from_loc, const int64_t* points, int count)
+{
+    int64_t sec = sector_id_from_loc(from_loc);
+    int i;
+
+    coop_owt_trk_n = 0;
+    coop_owt_trk_legs = 0;
+    coop_owt_trk_pos = -1;
+    coop_owt_trk_dropped = 0;
+    for (i = 0; i < count && i <= COOP_OWT_ROUTE_MAX; i++) {
+        WmapPathInfo info;
+        int steps = 0;
+        int k;
+
+        memset(&info, 0, sizeof(info));
+        info.from = sec;
+        info.to = sector_id_from_loc(points[i]);
+        if (info.to != info.from && coop_owt_trk_n < COOP_OWT_PATH_MAX) {
+            info.max_rotations = COOP_OWT_PATH_MAX - coop_owt_trk_n;
+            info.rotations = coop_owt_trk_rot;
+            steps = wmap_path_make(&info);
+            for (k = 0; k < steps && coop_owt_trk_n < COOP_OWT_PATH_MAX; k++) {
+                sector_in_dir(sec, coop_owt_trk_rot[k], &sec);
+                coop_owt_trk_secs[coop_owt_trk_n++] = sec;
+            }
+            if (steps <= 0) {
+                sec = info.to; /* the host refuses it; keep the list usable */
+            }
+        }
+        coop_owt_trk_end[coop_owt_trk_legs++] = coop_owt_trk_n;
+    }
+}
+
+/* T-53: a PROGRESS / landing of our trip: drop the waypoints walked past. */
+static void coop_owt_client_track_at(int x, int y)
+{
+    int done;
+
+    if (coop_owt_trk_legs <= 0) {
+        return;
+    }
+    coop_owt_trk_pos = coop_middle_owt_track_advance(coop_owt_trk_secs, coop_owt_trk_n, coop_owt_trk_pos,
+        sector_id_from_loc(coop_owt_sector_loc(x, y)), 96);
+    done = coop_middle_owt_track_legs_done(coop_owt_trk_end, coop_owt_trk_legs, coop_owt_trk_pos);
+    if (done > coop_owt_trk_dropped) {
+        int n = wmap_ui_coop_route_drop_first(done - coop_owt_trk_dropped);
+
+        tig_debug_printf("CoopMiddle: world map trip: %d waypoint(s) passed, %d left on the route\n",
+            done - coop_owt_trk_dropped, n);
+        coop_owt_trk_dropped = done;
+    }
+}
+
+static void coop_owt_client_track_reset(void)
+{
+    coop_owt_trk_n = 0;
+    coop_owt_trk_legs = 0;
+    coop_owt_trk_pos = -1;
+    coop_owt_trk_dropped = 0;
+    coop_owt_client_stop_sent = false;
+}
+
 bool coop_middle_owt_client_propose(int64_t dest_loc)
 {
+    bool fix = coop_middle_owt_route_fix_on();
+
     if (!tig_net_is_active() || tig_net_is_host() || !coop_middle_overworld_free()) {
         return false;
     }
     if (dest_loc == 0) {
         return true; /* no route: nothing to do, never alone */
+    }
+    if (fix && coop_owt_client_active) {
+        /* T-53: Travel while our trip runs stops it, as in single player
+           (it used to re-send the whole route, passed waypoints included). */
+        coop_middle_owt_client_stop();
+        return true;
     }
     if (coop_owt_client_active && coop_owt_client_dest == dest_loc
         && (unsigned int)(coop_mid_now_ms - coop_owt_client_sent_ms) < 1000u) {
@@ -5948,19 +6109,22 @@ bool coop_middle_owt_client_propose(int64_t dest_loc)
     {
         /* The plotted route, waypoint by waypoint (the host paths each leg
            like vanilla); the last point is the destination itself. */
-        int64_t locs[COOP_OWT_ROUTE_MAX];
+        int64_t locs[COOP_OWT_ROUTE_MAX + 1];
         int n = wmap_ui_coop_route_locs(locs, COOP_OWT_ROUTE_MAX);
-        int before = 0;
+        int before = coop_middle_owt_route_before(n, n > 0 && locs[n - 1] == dest_loc, fix);
         int i;
         int self = sub_529520();
+        int64_t from = 0;
 
-        if (n > 1 && locs[n - 1] == dest_loc) {
-            before = n - 1;
-            for (i = 0; i < before; i++) {
-                coop_owt_send(COOP_OWT_WAYPOINT, self, 0, locs[i], i, before, 0);
-            }
+        for (i = 0; i < before; i++) {
+            coop_owt_send(COOP_OWT_WAYPOINT, self, 0, locs[i], i, before, 0);
         }
         coop_owt_send(COOP_OWT_START, self, 0, dest_loc, before, 0, 0);
+        coop_owt_client_track_reset();
+        if (fix && wmap_ui_coop_route_origin(&from)) {
+            locs[before] = dest_loc;
+            coop_owt_client_track_build(from, locs, before + 1);
+        }
         tig_debug_printf("CoopMiddle: world map trip to %d,%d asked (%d waypoint(s) before it)\n",
             (int)LOCATION_GET_X(dest_loc), (int)LOCATION_GET_Y(dest_loc), before);
     }
@@ -6097,6 +6261,7 @@ void coop_middle_handle_overworld(PacketCoopOverworldTravel* pkt)
         if (pkt->slot == local) {
             if ((pkt->flags & COOP_OWT_F_MOVING) != 0 && coop_owt_client_active) {
                 wmap_ui_coop_marker_set(pkt->world_x, pkt->world_y);
+                coop_owt_client_track_at(pkt->world_x, pkt->world_y); /* T-53 */
             }
         } else {
             coop_owt_client_remote(pkt->slot, (pkt->flags & COOP_OWT_F_MOVING) != 0);
@@ -6105,8 +6270,27 @@ void coop_middle_handle_overworld(PacketCoopOverworldTravel* pkt)
     case COOP_OWT_ARRIVED:
         coop_owt_mark_set(pkt->slot, pkt->world_x, pkt->world_y, pkt->flags);
         if (pkt->slot == local) {
+            bool stopped = coop_owt_client_stop_sent;
+            bool fix = coop_middle_owt_route_fix_on();
+
             coop_owt_client_active = false; /* before the close: no CANCEL */
-            if (wmap_ui_is_created()) {
+            if (fix) {
+                /* T-53: like vanilla, arriving ends the route; an encounter,
+                   a stop or an abort keeps what is left of it. */
+                int64_t dest = coop_owt_client_dest;
+                int dx = (int)(LOCATION_GET_X(dest) >> 6) - pkt->world_x;
+                int dy = (int)(LOCATION_GET_Y(dest) >> 6) - pkt->world_y;
+
+                coop_owt_client_track_at(pkt->world_x, pkt->world_y);
+                if (!stopped && (pkt->flags & COOP_OWT_F_ENCOUNTER) == 0 && dest != 0 && dx >= -3 && dx <= 3
+                    && dy >= -3 && dy <= 3) {
+                    wmap_ui_coop_route_clear();
+                }
+                coop_owt_client_track_reset();
+            }
+            if (fix && stopped && wmap_ui_is_created()) {
+                wmap_ui_coop_marker_set(pkt->world_x, pkt->world_y); /* vanilla stop: the map stays open */
+            } else if (wmap_ui_is_created()) {
                 wmap_ui_close();
             }
             coop_lite_mid_center_local();
@@ -6133,6 +6317,7 @@ void coop_middle_handle_overworld(PacketCoopOverworldTravel* pkt)
     case COOP_OWT_REFUSED:
         if (pkt->slot == local) {
             coop_owt_client_active = false;
+            coop_owt_client_track_reset(); /* T-53 */
             coop_lite_mid_notice(coop_owt_refuse_text(pkt->world_x, coop_lite_lang_ru()), false);
         }
         break;
@@ -6212,6 +6397,7 @@ static void coop_owt_reset(bool unhide)
     memset(coop_owt_mark, 0, sizeof(coop_owt_mark));
     coop_owt_serial++;
     coop_owt_client_active = false;
+    coop_owt_client_track_reset(); /* T-53 */
     coop_owt_local_roll = 0;
     coop_owt_host_moving = false; /* t417u */
     coop_owt_host_land_pend = false;
@@ -7355,6 +7541,9 @@ bool coop_middle_mobile_dif_skip(void* stream, const void* oid, size_t oid_size)
 }
 bool coop_middle_overworld_local_step(int64_t loc) { (void)loc; return false; }
 bool coop_middle_owt_client_propose(int64_t dest_loc) { (void)dest_loc; return false; }
+bool coop_middle_owt_route_fix_on(void) { return true; }
+bool coop_middle_owt_client_route_locked(void) { return false; }
+bool coop_middle_owt_client_stop(void) { return false; }
 bool coop_middle_owt_client_teleport(int64_t loc, int spell) { (void)loc; (void)spell; return false; }
 void coop_middle_teleport_spell(int64_t source_obj, int64_t target_obj, int spell)
 {

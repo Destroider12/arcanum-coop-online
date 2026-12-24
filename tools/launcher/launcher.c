@@ -1054,6 +1054,10 @@ static void start_game(void)
     }
     /* Protocol 68 (T-48): [ui] native_dialog=0 keeps the old top-right dialog
        panel for a client's host-run dialogs instead of the game's own window. */
+    /* T-53: [ui] wmap_route=0 keeps the old client world map route handling. */
+    if (!GetPrivateProfileIntA("ui", "wmap_route", 1, g_ini)) {
+        SetEnvironmentVariableA("ARCANUM_COOP_WMAP_ROUTE", "0");
+    }
     if (!GetPrivateProfileIntA("ui", "native_dialog", 1, g_ini)) {
         SetEnvironmentVariableA("ARCANUM_COOP_NATIVE_DIALOG", "0");
     }

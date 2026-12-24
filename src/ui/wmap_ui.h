@@ -36,6 +36,9 @@ bool wmap_ui_is_moving(void);
 /* Coop Middle M5 (free world map). */
 void wmap_ui_coop_marker_set(int world_x, int world_y);
 int wmap_ui_coop_route_locs(int64_t* out, int max);
+bool wmap_ui_coop_route_origin(int64_t* loc); /* T-53: the world marker's loc */
+int wmap_ui_coop_route_drop_first(int count); /* T-53: waypoints left */
+void wmap_ui_coop_route_clear(void); /* T-53 */
 bool wmap_ui_coop_local_sector(int* world_x, int* world_y);
 void wmap_ui_coop_refresh(void);
 

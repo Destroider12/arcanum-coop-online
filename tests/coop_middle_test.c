@@ -3146,6 +3146,43 @@ static void test_pt426u_talk_and_written(void)
     CHECK(!coop_subinst_filter_pass(PACKET_COOP_INVEN_SYNC, -1));
 }
 
+/* T-53: client world map route - waypoints sent, progress tracking. */
+static void test_t53_wmap_route(void)
+{
+    int64_t secs[6] = { 10, 11, 12, 11, 13, 14 };
+    int ends[3] = { 2, 3, 6 };
+    int pos;
+
+    CHECK(coop_middle_owt_route_before(0, false, true) == 0);
+    CHECK(coop_middle_owt_route_before(1, true, true) == 0);
+    CHECK(coop_middle_owt_route_before(1, false, true) == 1); /* town snap */
+    CHECK(coop_middle_owt_route_before(6, false, true) == 6);
+    CHECK(coop_middle_owt_route_before(6, true, true) == 5);
+    CHECK(coop_middle_owt_route_before(40, false, true) == COOP_OWT_ROUTE_MAX - 1);
+    CHECK(coop_middle_owt_route_before(6, false, false) == 0); /* old: snapped dest dropped all */
+    CHECK(coop_middle_owt_route_before(6, true, false) == 5);
+    CHECK(coop_middle_owt_route_before(1, false, false) == 0);
+
+    pos = coop_middle_owt_track_advance(secs, 6, -1, 10, 96);
+    CHECK(pos == 0);
+    pos = coop_middle_owt_track_advance(secs, 6, pos, 12, 96);
+    CHECK(pos == 2);
+    CHECK(coop_middle_owt_track_advance(secs, 6, pos, 99, 96) == 2); /* unknown sector */
+    CHECK(coop_middle_owt_track_advance(secs, 6, pos, 10, 96) == 2); /* never backwards */
+    CHECK(coop_middle_owt_track_advance(secs, 6, pos, 14, 2) == 2); /* outside the window */
+    pos = coop_middle_owt_track_advance(secs, 6, pos, 11, 96);
+    CHECK(pos == 3);
+    CHECK(coop_middle_owt_track_advance(NULL, 6, 1, 11, 96) == 1);
+
+    CHECK(coop_middle_owt_track_legs_done(ends, 3, -1) == 0);
+    CHECK(coop_middle_owt_track_legs_done(ends, 3, 0) == 0);
+    CHECK(coop_middle_owt_track_legs_done(ends, 3, 1) == 1);
+    CHECK(coop_middle_owt_track_legs_done(ends, 3, 2) == 2);
+    CHECK(coop_middle_owt_track_legs_done(ends, 3, 4) == 2);
+    CHECK(coop_middle_owt_track_legs_done(ends, 3, 5) == 3);
+    CHECK(coop_middle_owt_track_legs_done(NULL, 3, 5) == 0);
+}
+
 int main(void)
 {
     test_pt426u_talk_and_written();
@@ -3196,6 +3233,7 @@ int main(void)
     test_m8();
     test_m9();
     test_t411u();
+    test_t53_wmap_route();
     if (g_fail != 0) {
         fprintf(stderr, "coop_middle_test: %d check(s) failed\n", g_fail);
         return 1;

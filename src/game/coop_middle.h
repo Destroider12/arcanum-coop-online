@@ -756,6 +756,20 @@ bool coop_middle_owt_client_propose(int64_t dest_loc);
 /* Client closed its world map while its trip runs: stop (CANCEL). */
 void coop_middle_owt_client_closed(void);
 bool coop_middle_owt_in_transit(int slot); /* host: slot; client: any slot it knows */
+/* T-53: the client's own route while the host walks it (vanilla MOVING on the
+   client): passed waypoints drop, map clicks do not edit it, Travel / right
+   click stop. ARCANUM_COOP_WMAP_ROUTE=0 (launcher [ui] wmap_route=0) = old. */
+bool coop_middle_owt_route_fix_on(void);
+bool coop_middle_owt_client_route_locked(void);
+bool coop_middle_owt_client_stop(void); /* true = a stop (CANCEL) was sent */
+/* Pure (tests): waypoints sent before START. n = plotted waypoints,
+   last_is_dest = the last one is the destination itself (no town snap). */
+int coop_middle_owt_route_before(int n, bool last_is_dest, bool fix_on);
+/* Pure (tests): the route's sector list position after a PROGRESS at sec
+   (searched forward from pos, up to window entries); pos when not found. */
+int coop_middle_owt_track_advance(const int64_t* secs, int n, int pos, int64_t sec, int window);
+/* Pure (tests): legs fully walked at pos (leg_end[k] = list index after leg k). */
+int coop_middle_owt_track_legs_done(const int* leg_end, int legs, int pos);
 bool coop_middle_owt_local_in_transit(void);
 /* Host: a party map change carries everyone: land every trip where it is. */
 void coop_middle_owt_abort_all(const char* why);

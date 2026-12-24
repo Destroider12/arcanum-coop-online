@@ -434,6 +434,31 @@ Off (only in Coop Lite mode now) = Lite behaviour. On, and only while the party 
 - Allies' markers: refreshed every 1000 ms (PROGRESS without MOVING), coloured by slot; an encounter shows a blinking red marker for 15 s.
 - Map-changing transitions keep the ready check: a transiting slot is BUSY, and party travel cancels all trips and carries everybody.
 
+#### T-53: the client's own route while the host walks it
+
+Before: a client sent its plotted waypoints only when the last waypoint was the
+destination itself. A destination next to a known town is snapped to the town
+(`wmap_ui_world_route_dest_loc`), so the waypoints were dropped and the host walked
+straight to the town. The client's map also stayed in NORMAL state during the
+trip: passed waypoints stayed on the route, left clicks edited it, right click
+deleted a waypoint, Travel pressed again re-sent the route, and the old route
+stayed after arrival.
+
+Now (client side only, no wire change, protocol 68):
+- every plotted waypoint is sent before START (the last one too when the
+  destination was snapped to a town);
+- the client rebuilds the host's legs locally and, on each PROGRESS, drops the
+  waypoints the host has walked past;
+- while the trip runs, left clicks on the world map do not edit the route;
+  Travel or right click asks the host to stop (CANCEL), and the map stays open
+  with the waypoints still to go;
+- arriving clears the route; an encounter, a stop or an abort keeps what is left.
+
+`ARCANUM_COOP_WMAP_ROUTE=0` (launcher `[ui] wmap_route=0`) restores the old handling.
+Logs: `CoopMiddle: world map trip to X,Y asked (N waypoint(s) before it)`,
+`CoopMiddle: world map trip: N waypoint(s) passed, M left on the route`,
+`CoopMiddle: world map trip: stop asked (Travel / right click)`.
+
 ### M5: unified sleep (`COOP_RULE_UNIFIED_SLEEP`, key `usleep`, default on)
 
 - A rest choice in the sleep window becomes a vote (`COOP_CTRL_SLEEP_VOTE` 9, mode 1 morning, 2 evening, 3 healed, 4 8 h, 5-8 the 1 / 2 / 4 / 24 h buttons). The host keeps the round (`coop_middle_sleep_step`) and sends `COOP_CTRL_SLEEP_STATE` 10 (ready mask, mode, initiator, living count) on every change and every 2 s.
